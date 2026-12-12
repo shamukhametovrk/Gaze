@@ -7,7 +7,6 @@ on:
       - main
     tags:
       - 'v*.*.*'
-      - 'docs-*'
 
 permissions:
   contents: read
@@ -36,13 +35,13 @@ jobs:
         run: uv run --with-requirements docs/requirements.txt mkdocs build --strict
 
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: github.event_name == 'push' && (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-docs]')))
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
 
   deploy:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && (github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[publish-docs]')))
     needs: build
     concurrency:
       group: pages
