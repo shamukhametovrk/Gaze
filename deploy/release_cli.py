@@ -4,7 +4,6 @@ from __future__ import annotations
 import getpass
 import os
 import shutil
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -13,13 +12,11 @@ from pathlib import Path
 from pathlib import PurePosixPath
 
 from . import gaze as lifecycle
-from . import release
+from . import images, release
 
 
 def _image_pull(reference: str) -> None:
-    result = subprocess.run(["docker", "pull", reference], text=True, capture_output=True)
-    if result.returncode:
-        raise RuntimeError((result.stderr or result.stdout).strip() or f"Could not pull {reference}")
+    images.pull(lifecycle.CONFIG, reference)
 
 
 def stage_management_bundle(payload: bytes, root: Path) -> Path:
@@ -59,7 +56,8 @@ def stage_management_bundle(payload: bytes, root: Path) -> Path:
                 with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output)
         required = (extracted / "deploy/gaze", extracted / "deploy/gaze.py",
-                    extracted / "deploy/release.py", extracted / "deploy/release_cli.py",
+                    extracted / "deploy/images.py", extracted / "deploy/release.py",
+                    extracted / "deploy/release_cli.py",
                     extracted / "deploy/backup_cli.py", extracted / "deploy/backup_disk.xml",
                     extracted / "deploy/VERSION",
                     extracted / "docker-compose.yml")
@@ -126,6 +124,9 @@ def update(args: list[str]) -> None:
     try:
         for ref in selection.images.values():
             _image_pull(ref)
+        if values.get("GAZE_API_IMAGE") == "gaze-api:local":
+            with (lifecycle.CONFIG / "managed-images").open("a") as ledger:
+                ledger.write("gaze-api:local\n")
     except Exception as exc:
         shutil.rmtree(bundle_work, ignore_errors=True)
         lifecycle.fail(f"Could not stage release images; installation was not changed: {exc}")

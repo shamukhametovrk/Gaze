@@ -110,6 +110,7 @@ def resolve_update(
     owner: str = OWNER,
     repo: str = REPO,
     api_get: Callable[[str], bytes] | None = None,
+    required_version: str | None = None,
 ) -> ReleaseSelection | None:
     """Return the newest compatible stable release, or None when already current.
 
@@ -140,7 +141,7 @@ def resolve_update(
     candidates.sort(key=lambda item: item[0], reverse=True)
     current = _version(current_version)
     for parsed, release, tag in candidates:
-        if parsed <= current:
+        if parsed <= current or (required_version and parsed != _version(required_version)):
             continue
         assets = release.get("assets")
         if not isinstance(assets, list):

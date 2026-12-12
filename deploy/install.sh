@@ -60,23 +60,56 @@ cleanup() {
 }
 trap cleanup EXIT
 curl --fail --location --silent --show-error "$REPO" -o "$tmp/repo.tar.gz" || die "Could not download Gaze source over HTTPS."
-tar -xzf "$tmp/repo.tar.gz" -C "$tmp"
+tar -xzf "$tmp/repo.tar.gz" -C "$tmp" --wildcards '*/deploy/*' '*/docker-compose.yml'
 source_dir="$(find "$tmp" -mindepth 1 -maxdepth 1 -type d | head -n1)"
 [[ -f "$source_dir/docker-compose.yml" ]] || die "Downloaded archive has no Gaze compose configuration."
 [[ -f "$source_dir/deploy/VERSION" ]] || die "Downloaded archive has no Gaze version file."
-version="$(cat "$source_dir/deploy/VERSION")"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Downloaded archive has an invalid Gaze version."
-# An existing installation is immutable here: upgrades go through `gaze update`.
-new_install=0
+export GAZE_HOME="$ROOT" GAZE_CONFIG_DIR="$CONFIG" GAZE_DATA_DIR="$DATA" GAZE_BIN_DIR="$BIN"
+# Resolve the server independently of the bootstrap CLI. Preserve the installed
+# version on retries and when restoring a retained configuration.
+"$ROOT/.venv/bin/python" -I - "$source_dir" >"$tmp/selection" <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+from deploy import gaze, images, release
+
+values = gaze.config() if gaze.ENV.exists() else {}
+api = values.get("GAZE_API_IMAGE")
+db = values.get("CLICKHOUSE_IMAGE")
+version = values.get("GAZE_VERSION")
+if api == "gaze-api:local" and gaze.COMPOSE.exists():
+    # Leave existing source installations on their current build until gaze update.
+    sys.exit(0)
+if not api or api == "gaze-api:local" or not db or not version:
+    selected = release.resolve_update("0.0.0", int(values.get("GAZE_SCHEMA_VERSION", "1")),
+                                      required_version=version)
+    if not selected:
+        sys.exit("No compatible stable Gaze release found. No local build was attempted.")
+    api, db = selected.images["api"], selected.images["clickhouse"]
+    version = selected.version
+for reference in (api, db):
+    images.pull(gaze.CONFIG, reference)
+if values and values.get("GAZE_API_IMAGE") == "gaze-api:local":
+    with (gaze.CONFIG / "managed-images").open("a") as ledger:
+        ledger.write("gaze-api:local\n")
+if values and (api != values.get("GAZE_API_IMAGE") or db != values.get("CLICKHOUSE_IMAGE")
+               or version != values.get("GAZE_VERSION")):
+    values.update(GAZE_API_IMAGE=api, CLICKHOUSE_IMAGE=db, GAZE_VERSION=version)
+    gaze.save_config(values)
+print(version, api, db)
+PY
+if [[ ! -f "$CONFIG/gaze.env" ]]; then
+  read -r version api_image db_image < "$tmp/selection"
+fi
 if [[ ! -f "$ROOT/docker-compose.yml" ]]; then
-  cp -a "$source_dir/." "$ROOT/"
-  new_install=1
+  cp -a "$source_dir/deploy" "$ROOT/"
+  cp "$source_dir/docker-compose.yml" "$ROOT/"
 fi
 cat >"$BIN/gaze" <<EOF
 #!/bin/sh
 export GAZE_HOME="$ROOT"
 export GAZE_CONFIG_DIR="$CONFIG"
 export GAZE_DATA_DIR="$DATA"
+export GAZE_BIN_DIR="$BIN"
 exec "$ROOT/.venv/bin/python" "$ROOT/deploy/gaze" "\$@"
 EOF
 chmod 755 "$BIN/gaze"
@@ -112,10 +145,10 @@ PY
     "GAZE_AUTH_STORAGE=$DATA/auth" \
     "GAZE_CLICKHOUSE_STORAGE=$DATA/clickhouse" \
     "GAZE_ENV_FILE=$CONFIG/gaze.env" \
-    'GAZE_API_IMAGE=gaze-api:local' \
+    "GAZE_API_IMAGE=$api_image" \
     "GAZE_VERSION=$version" \
     'GAZE_SCHEMA_VERSION=1' \
-    'CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:24.8' \
+    "CLICKHOUSE_IMAGE=$db_image" \
     'COOKIE_SECURE=true' \
     'COOKIE_NAME=gaze_session' \
     'COOKIE_PATH=/api/v1' \
@@ -155,17 +188,7 @@ if [[ "$has_owner" == 0 ]] && ! grep -q '^INITIAL_PASSWORD=' "$CONFIG/gaze.env";
   done
 fi
 
-export GAZE_HOME="$ROOT" GAZE_CONFIG_DIR="$CONFIG" GAZE_DATA_DIR="$DATA"
-# Compose builds the API only on initial installation; subsequent lifecycle
-# starts use the saved image, while upgrades use the release manifest.
-if [[ "$new_install" == 1 ]] || ! docker image inspect "$(sed -n 's/^GAZE_API_IMAGE=//p' "$CONFIG/gaze.env" | head -n1)" >/dev/null 2>&1; then
-  if ! docker compose --project-name gaze --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$CONFIG/gaze.env" up -d --build; then
-    sed -i '/^INITIAL_PASSWORD=/d' "$CONFIG/gaze.env"
-    die "Gaze failed to start. Existing data has been preserved; inspect: docker compose -f $ROOT/docker-compose.yml --env-file $CONFIG/gaze.env logs"
-  fi
-else
-  "$BIN/gaze" start || die "Gaze failed to start; existing data is preserved."
-fi
+"$BIN/gaze" start || die "Gaze failed to start; existing data is preserved."
 if ! "$BIN/gaze" status; then
   docker compose --project-name gaze --project-directory "$ROOT" -f "$ROOT/docker-compose.yml" --env-file "$CONFIG/gaze.env" stop || true
   sed -i '/^INITIAL_PASSWORD=/d' "$CONFIG/gaze.env"

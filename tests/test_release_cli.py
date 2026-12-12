@@ -95,7 +95,7 @@ def test_management_bundle_is_staged_and_can_be_rolled_back(tmp_path):
     (root / "deploy").mkdir(parents=True)
     (root / "deploy/gaze.py").write_text("old cli")
     (root / "docker-compose.yml").write_text("old compose")
-    names = ["deploy/gaze", "deploy/gaze.py", "deploy/release.py", "deploy/release_cli.py",
+    names = ["deploy/gaze", "deploy/gaze.py", "deploy/images.py", "deploy/release.py", "deploy/release_cli.py",
                  "deploy/backup_cli.py", "deploy/backup_disk.xml", "deploy/VERSION",
                  "docker-compose.yml"]
     work = release_cli.stage_management_bundle(make_bundle({name: "new" for name in names}), root)

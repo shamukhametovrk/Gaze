@@ -18,6 +18,7 @@ ROOT = Path(os.environ.get("GAZE_HOME", "/opt/gaze"))
 CONFIG = Path(os.environ.get("GAZE_CONFIG_DIR", "/etc/gaze"))
 DATA = Path(os.environ.get("GAZE_DATA_DIR", "/var/lib/gaze"))
 ENV = CONFIG / "gaze.env"
+COMMAND = Path(os.environ.get("GAZE_BIN_DIR", "/usr/local/bin")) / "gaze"
 COMPOSE = ROOT / "docker-compose.yml"
 API = ROOT / "docker-compose.yml"
 
@@ -172,7 +173,7 @@ def port_change() -> None:
     save_config(values)
     try:
         if was_running:
-            compose("up", "-d", "--force-recreate")
+            compose("up", "-d", "--no-build", "--force-recreate")
             ok, detail = health(new)
             if not ok:
                 raise RuntimeError(detail)
@@ -180,7 +181,7 @@ def port_change() -> None:
         values["API_PORT"] = str(old)
         save_config(values)
         if was_running:
-            compose("up", "-d", "--force-recreate", check=False)
+            compose("up", "-d", "--no-build", "--force-recreate", check=False)
             reverted, why = health(old)
         else:
             reverted, why = True, ""
@@ -245,24 +246,37 @@ def uninstall() -> None:
     if down.returncode:
         fail(f"Could not remove containers; retained app and data: {down.stderr.strip()}")
     shutil.rmtree(ROOT)
-    Path("/usr/local/bin/gaze").unlink(missing_ok=True)
+    COMMAND.unlink(missing_ok=True)
     print(f"Application removed. Data preserved at {DATA}; configuration preserved at {CONFIG}.")
 
 
 def destroy() -> None:
-    print(f"This permanently deletes Gaze containers, account, history, settings, and backups under {ROOT}, {DATA}, and {CONFIG}. Backups outside these directories remain untouched.")
+    from deploy.images import remove_owned
+    print(f"This permanently deletes Gaze containers, networks, volumes, managed images, {COMMAND}, "
+          f"account, history, settings, and backups under {ROOT}, {DATA}, and {CONFIG}. "
+          "Shared images and external backups remain untouched.")
     if not confirm("This cannot be undone.", "destroy Gaze permanently"):
         print("Cancelled; no changes made.")
         return
     safe_deletion_paths()
+    current_api = config().get("GAZE_API_IMAGE", "")
     # Stop failure aborts before any files are removed.
     stop()
     down = compose("down", "--remove-orphans", "--volumes", check=False)
     if down.returncode:
         fail(f"Could not remove containers; no files were deleted: {down.stderr.strip()}")
-    for path in (ROOT, DATA, CONFIG):
-        shutil.rmtree(path, ignore_errors=False)
-    Path("/usr/local/bin/gaze").unlink(missing_ok=True)
+    errors = remove_owned(CONFIG, current_api)
+    if errors:
+        fail("Could not remove images. Files retained for retry: " + "; ".join(errors))
+    for path in (DATA, ROOT, CONFIG, COMMAND):
+        try:
+            if path == COMMAND:
+                path.unlink(missing_ok=True)
+            elif path.exists():
+                shutil.rmtree(path)
+        except OSError as exc:
+            remaining = [str(p) for p in (DATA, ROOT, CONFIG, COMMAND) if p.exists()]
+            fail(f"Partial removal: {exc}. Remaining: {', '.join(remaining)}")
     print("Gaze and its local data were removed.")
 
 
