@@ -1,0 +1,30 @@
+.myday{background:#151620;color:#efe8dd;color-scheme:dark;padding:clamp(12px,2vw,30px);font:14px/1.5 "Golos Text",system-ui,sans-serif;min-width:0}
+.myday .daybar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:18px 0}
+.myday .daybar:first-child{margin-top:0}
+.myday h1,.myday h2{color:inherit;margin:0 auto 0 0;font:bold 18px "Russo One",system-ui,sans-serif}
+.myday h1{background:#d02752;transform:skew(-10deg);padding:4px 18px;font-size:23px;text-transform:uppercase}
+.myday button,.myday select,.myday input[type=date]{background:#292a38;color:inherit;padding:8px;border:0;border-radius:0;font:inherit;cursor:pointer}
+.myday button:hover,.myday button[aria-pressed=true]{background:#99203f}
+.myday button:disabled{opacity:.4}
+.daymetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(144px,1fr));gap:6px;color:#c9c8d3}
+.daymetrics div{background:#20212e;padding:12px}
+.daymetrics strong{display:block;color:#efe8dd;font:600 22px monospace}
+.daymetrics div:first-child strong{color:#ff8194}
+.daymap,.dayplot{touch-action:none;cursor:grab;user-select:none;min-width:0}
+.daymap{background:#101119;position:relative;overflow:hidden;padding:7px 0}
+.daymap div{position:relative;height:9px;margin:2px 0}
+.daymap i{position:absolute;height:100%;background:currentColor;min-width:1px}
+.daymap span{position:absolute;inset:1px auto 1px 0;border:2px solid #ff6179;box-shadow:0 0 0 1600px #10111988}
+.daylanes{display:grid;grid-template-columns:clamp(72px,13%,135px) minmax(0,1fr);margin:10px 0;background:#1d1e2b}
+.daylanes>div:first-child{padding-top:28px;background:#101119}
+.daydevice,.daylane{display:flex;align-items:center;position:relative;height:74px;border-bottom:1px solid #353645;overflow:hidden}
+.daydevice{padding:5px;font-size:12px;overflow-wrap:anywhere}
+.dayticks{display:flex;height:28px;align-items:center;font:12px monospace;color:#c9c8d3}
+.dayticks span{width:25%}
+.myday .daylane button{position:absolute;height:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:1px;text-align:left;background:color-mix(in srgb,currentColor 16%,transparent);border-top:3px solid currentColor;box-shadow:inset -1px 0 #151620;padding:0;text-indent:6px}
+.myday .daylane button:hover{background:#101119}
+.myday .dayrank{display:grid;grid-template-columns:1fr auto auto auto;gap:14px;width:100%;position:relative;text-align:left;margin-bottom:4px}
+.dayrank span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dayrank i{position:absolute;bottom:0;height:2px;background:#ff6179}
+.myday p{font-size:13px;color:#c9c8d3;overflow-wrap:anywhere}
+@media(max-width:650px){.dayticks span:nth-child(even),.dayrank span:nth-child(2){visibility:hidden;font-size:0}.myday .dayrank{gap:4px}.daymetrics{grid-template-columns:1fr 1fr}.daymetrics strong{font-size:17px}.myday h1{width:100%}}

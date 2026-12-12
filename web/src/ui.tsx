@@ -1,9 +1,10 @@
+import Day from './Day'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Activity, api, CollectorSession, errorText, isUnauthorized, Page, Source } from './api'
 import { Activity as ActivityIcon, ArrowDown, ArrowRight, Clock3, Eye, EyeOff, KeyRound, Laptop, LogOut, RefreshCw, Shield, Smartphone, Globe2, X } from 'lucide-react'
 import { formatDate, getLanguage, Language, localizeDOM, setLanguage } from './i18n'
 
-type Tab = 'history' | 'sessions' | 'security'
+type Tab = 'day' | 'history' | 'sessions' | 'security'
 const sourceNames: Record<Source, string> = { android: 'Android', browser_extension: 'Браузер', windows_agent: 'Windows' }
 const sourceIcons: Record<Source, typeof Smartphone> = { android: Smartphone, browser_extension: Globe2, windows_agent: Laptop }
 const localInputDate = (date: Date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
@@ -12,7 +13,7 @@ const dateLabel = (value: string, withTime = true) => formatDate(value, getLangu
 
 export default function App() {
   const [authenticated, setAuthenticated] = useState<boolean | null>(null)
-  const [tab, setTab] = useState<Tab>('history')
+  const [tab, setTab] = useState<Tab>('day')
   const [checking, setChecking] = useState(true)
   const [toast, setToast] = useState('')
   const [leaving, setLeaving] = useState(false)
@@ -45,7 +46,7 @@ export default function App() {
 
   async function login(password: string) {
     setLoginBusy(true)
-    try { await api.login(password); setAuthenticated(true); setTab('history'); setToast('Вы вошли в Gaze') }
+    try { await api.login(password); setAuthenticated(true); setTab('day'); setToast('Вы вошли в Gaze') }
     catch (e) { setToast(errorText(e, 'Ошибка подключения')) }
     finally { setLoginBusy(false) }
   }
@@ -63,19 +64,23 @@ export default function App() {
   if (checking || authenticated === null) return <div className="boot"><div className="brand-mark">g</div><span className="spinner" />Загружаем Gaze</div>
   if (!authenticated) return <Login onLogin={login} busy={loginBusy} toast={toast} language={language} onLanguageChange={changeLanguage} />
   return <div className="app-shell">
-    <aside className="sidebar">
-      <a className="brand" href="#history"><span className="brand-mark">g</span><span>gaze<span className="brand-dot">.</span></span></a>
-      <div className="side-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-      <nav className="nav" aria-label="Разделы">
+    <header className="gaze-head">
+      <button className="gaze-logo" onClick={() => setTab('day')}><img src="/gaze-eye.svg" alt=""/>GAZE</button>
+      <nav className="gaze-tabs" aria-label="Разделы">
+        <button className={tab === 'day' ? 'active' : ''} onClick={() => setTab('day')}><Clock3 size={18}/>{language === 'ru' ? 'Мой день' : 'My day'}</button>
         <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}><ActivityIcon size={18}/>История</button>
         <button className={tab === 'sessions' ? 'active' : ''} onClick={() => setTab('sessions')}><Laptop size={18}/>Устройства</button>
         <button className={tab === 'security' ? 'active' : ''} onClick={() => setTab('security')}><Shield size={18}/>Безопасность</button>
       </nav>
-      <div className="sidebar-bottom"><div className="profile"><div className="avatar">Я</div><div className="profile-copy"><strong>Мой аккаунт</strong><span>Личное пространство</span></div></div><button className="logout" onClick={logout} disabled={leaving}><LogOut size={17}/>{leaving ? 'Выходим…' : 'Выйти'}</button></div>
-    </aside>
+      <div className="gaze-tools">
+        <button onClick={() => changeLanguage(language === 'ru' ? 'en' : 'ru')}>{language === 'ru' ? 'EN' : 'RU'}</button>
+        <button aria-label="Обновить" onClick={() => window.location.reload()}><RefreshCw size={17}/></button>
+        <button onClick={logout} disabled={leaving}><LogOut size={17}/>{leaving ? 'Выходим…' : 'Выйти'}</button>
+      </div>
+    </header>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumbs">Gaze <span>/</span> {tab === 'history' ? 'История активности' : tab === 'sessions' ? 'Устройства' : 'Безопасность'}</div><div className="top-right"><button className="language-toggle" onClick={() => changeLanguage(language === 'ru' ? 'en' : 'ru')}>{language === 'ru' ? 'EN' : 'RU'}</button><button aria-label="Обновить" className="icon-button" onClick={() => window.location.reload()}><RefreshCw size={17}/></button><div className="avatar small">Я</div></div></header>
       <div className="content">
+        {tab === 'day' && <Day en={language === 'en'} logout={markUnauthorized}/>}
         {tab === 'history' && <History onUnauthorized={markUnauthorized} />}
         {tab === 'sessions' && <Sessions onUnauthorized={markUnauthorized} onError={setToast} />}
         {tab === 'security' && <Security onUnauthorized={markUnauthorized} onError={setToast} />}
