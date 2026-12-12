@@ -1,6 +1,6 @@
 # Gaze backend
 
-FastAPI service implementing the API in [`openapi.yaml`](openapi.yaml). It stores the owner account and sessions in SQLite and activity intervals in ClickHouse.
+FastAPI service implementing the API in [`openapi.yaml`](openapi.yaml). It stores the owner account and sessions in SQLite and activity intervals in ClickHouse. The contract already includes the planned `api_version` field in `/api/v1/health`; the current backend still returns only `status`.
 
 ## Run with Docker Compose
 

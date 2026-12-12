@@ -26,16 +26,20 @@ paths:
       security: []
       responses:
         '200':
-          description: Сервис доступен
+          description: Целевой ответ: сервис доступен; api_version ожидает реализации в backend.
           content:
             application/json:
               schema:
                 type: object
-                required: [status]
+                required: [status, api_version]
                 properties:
                   status:
                     type: string
                     const: ok
+                  api_version:
+                    type: integer
+                    const: 1
+                    description: Версия контракта API; не является версией выпуска Gaze.
 
   /auth/sessions:
     get:

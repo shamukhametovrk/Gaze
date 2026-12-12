@@ -55,10 +55,12 @@ watch:
 nav:
   - Главная: index.md
   - Описание продукта: product/description.md
+  - План Windows-агента: product/windows_agent.md
   - Спецификация системы:
       - Use Cases:
           - Сервер Gaze: requirements/use_cases/server.md
           - Клиенты: requirements/use_cases/clients.md
+          - Windows-агент: requirements/use_cases/windows_agent.md
           - Учётная запись и сессии: requirements/use_cases/account.md
           - История активности: requirements/use_cases/history.md
       - SRS: requirements/srs.md

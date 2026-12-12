@@ -5,7 +5,7 @@ Gaze — персональная система учёта времени ис�
 ## Разделы документации
 
 - [Описание продукта](product/description.md) — назначение и замысел Gaze.
-- Use Cases — сценарии для [сервера](requirements/use_cases/server.md), [клиентов](requirements/use_cases/clients.md), [учётной записи](requirements/use_cases/account.md) и [истории активности](requirements/use_cases/history.md).
+- Use Cases — сценарии для [сервера](requirements/use_cases/server.md), [клиентов](requirements/use_cases/clients.md), [Windows-агента](requirements/use_cases/windows_agent.md), [учётной записи](requirements/use_cases/account.md) и [истории активности](requirements/use_cases/history.md).
 - [SRS](requirements/srs.md) — требования к поведению и свойствам системы.
 - [[C4] Контекст](architecture/c4_context.md) — взаимодействие пользователя с системой.
 - [[C4] Контейнеры](architecture/c4_containers.md) — основной обзор устройства системы: клиенты, Backend, хранилища и потоки данных.

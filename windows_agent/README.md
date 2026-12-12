@@ -1,5 +1,7 @@
 # Gaze Windows agent
 
+This repository currently contains a source-run prototype, not a packaged Windows installer. Closing its window minimizes it to the taskbar; startup registration is manual. The target installer, tray workflow, and automatic startup are described in the [Windows agent product plan](../docs/product/windows_agent.md).
+
 The agent targets Windows 10 and 11. It uses only Python's standard library and runs as the signed-in desktop user; administrator rights are not required. Foreground process names are read with Win32 APIs. The agent does not capture window titles, keystrokes, or screenshots.
 
 ## Install and start
