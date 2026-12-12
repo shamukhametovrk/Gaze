@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="216" viewBox="0 0 900 216" role="img" aria-labelledby="title desc">
+  <title id="title">Один адрес для Windows и браузера</title>
+  <desc id="desc">Агент отправляет интервалы на сервер по HTTPS. Браузер получает с него историю.</desc>
+  <rect width="900" height="216" rx="20" fill="#151620"/>
+  <g stroke="#ff8194" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 100H323m-10-10 10 10-10 10M577 100H730m-10-10 10 10-10 10"/>
+    <rect x="348" y="28" width="204" height="144" rx="15" fill="#282937" stroke="none"/>
+    <path d="M415 58h70v23h-70zm0 31h70v23h-70zM426 69h6m-6 31h6"/>
+    <path stroke="#efe8dd" d="M52 56h82v55H52zM42 120h102M759 54h94v67h-94zm0 18h94m-84-9h2m7 0h2"/>
+    <path d="M72 83h12l6-12 9 25 6-13h10M774 104h14m6 0h24m6 0h12m-62-14h33m6 0h23"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif" text-anchor="middle" fill="#efe8dd" font-weight="600" font-size="21">
+    <text x="93" y="154">Windows</text><text x="450" y="147">Сервер Gaze</text><text x="806" y="154">Браузер</text>
+    <g fill="#ff9aad" font-size="17"><text x="246" y="83">Интервалы</text><text x="653" y="83">История</text></g>
+    <text x="450" y="196" font-size="17" font-weight="400">https://gaze.example.org</text>
+  </g>
+</svg>

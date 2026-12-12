@@ -83,3 +83,22 @@
   color: var(--md-default-fg-color--light);
   font-size: 0.9em;
 }
+
+.md-typeset a.md-button--primary {
+  background: #bd1643;
+  border-color: #bd1643;
+  color: #fff;
+  padding: .55em 1em;
+  text-align: center;
+}
+.md-typeset a.md-button--primary:is(:hover, :focus) {
+  background: #941135;
+  border-color: #941135;
+  color: #fff;
+}
+.md-typeset:has(a.md-button--primary) {
+  max-width: 46rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+.md-typeset:has(a.md-button--primary) h2 { margin-top: 1.2em; }
