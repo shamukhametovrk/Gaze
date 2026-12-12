@@ -140,7 +140,14 @@ class NativeTray:
     NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
     WM_LBUTTONDBLCLK, WM_RBUTTONUP = 0x0203, 0x0205
     ID_OPEN, ID_PAUSE, ID_LOGOUT, ID_QUIT = 101, 102, 103, 104
+    ID_HEADER, ID_SEPARATOR = 105, 106
     TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x0100
+    TPM_RIGHTALIGN, TPM_BOTTOMALIGN = 0x8, 0x20
+    WM_DRAWITEM, WM_MEASUREITEM, WM_NULL = 0x002B, 0x002C, 0x0000
+    ODT_MENU, ODS_SELECTED = 1, 0x0001
+    MFT_OWNERDRAW, MFS_DISABLED, MFS_GRAYED = 0x0100, 0x0003, 0x0003
+    MIIM_STATE, MIIM_ID, MIIM_FTYPE, MIIM_DATA = 0x1, 0x2, 0x100, 0x20
+    DT_SINGLELINE, DT_VCENTER, DT_LEFT, DT_END_ELLIPSIS = 0x20, 0x4, 0, 0x8000
 
     class _NotifyIconDataW(ctypes.Structure):
         _fields_ = [
@@ -153,10 +160,31 @@ class NativeTray:
             ("guidItem", ctypes.c_byte * 16), ("hBalloonIcon", wintypes.HICON),
         ]
 
+    class _MenuItemInfoW(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("fMask", wintypes.UINT),
+                    ("fType", wintypes.UINT), ("fState", wintypes.UINT),
+                    ("wID", wintypes.UINT), ("hSubMenu", wintypes.HMENU),
+                    ("hbmpChecked", wintypes.HBITMAP), ("hbmpUnchecked", wintypes.HBITMAP),
+                    ("dwItemData", ctypes.c_size_t), ("dwTypeData", wintypes.LPWSTR),
+                    ("cch", wintypes.UINT), ("hbmpItem", wintypes.HBITMAP)]
+
+    class _DrawItemStruct(ctypes.Structure):
+        _fields_ = [("CtlType", wintypes.UINT), ("CtlID", wintypes.UINT),
+                    ("itemID", wintypes.UINT), ("itemAction", wintypes.UINT),
+                    ("itemState", wintypes.UINT), ("hwndItem", wintypes.HWND),
+                    ("hDC", wintypes.HDC), ("rcItem", wintypes.RECT),
+                    ("itemData", ctypes.c_size_t)]
+
+    class _MeasureItemStruct(ctypes.Structure):
+        _fields_ = [("CtlType", wintypes.UINT), ("CtlID", wintypes.UINT),
+                    ("itemID", wintypes.UINT), ("itemWidth", wintypes.UINT),
+                    ("itemHeight", wintypes.UINT), ("itemData", ctypes.c_size_t)]
+
     def __init__(self, root, callbacks, language="en"):
         self.root, self.callbacks, self.language = root, callbacks, language
         self._native_actions = deque()
         self._closed = False
+        self._state = "idle"
         self.user32, self.shell32 = ctypes.windll.user32, ctypes.windll.shell32
         self.user32.RegisterWindowMessageW.argtypes = [wintypes.LPCWSTR]
         self.user32.RegisterWindowMessageW.restype = wintypes.UINT
@@ -168,8 +196,9 @@ class NativeTray:
         self.shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(self._NotifyIconDataW)]
         self.shell32.Shell_NotifyIconW.restype = wintypes.BOOL
         self.user32.CreatePopupMenu.restype = wintypes.HMENU
-        self.user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, ctypes.c_size_t, wintypes.LPCWSTR]
-        self.user32.AppendMenuW.restype = wintypes.BOOL
+        self.user32.InsertMenuItemW.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.BOOL,
+                                                ctypes.POINTER(self._MenuItemInfoW)]
+        self.user32.InsertMenuItemW.restype = wintypes.BOOL
         self.user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
         self.user32.GetCursorPos.restype = wintypes.BOOL
         self.user32.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -179,6 +208,27 @@ class NativeTray:
         self.user32.TrackPopupMenu.restype = wintypes.UINT
         self.user32.DestroyMenu.argtypes = [wintypes.HMENU]
         self.user32.DestroyMenu.restype = wintypes.BOOL
+        self.user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        self.user32.PostMessageW.restype = wintypes.BOOL
+        self.user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+        self.user32.GetSystemMetrics.restype = ctypes.c_int
+        self.user32.DrawIconEx.argtypes = [wintypes.HDC, ctypes.c_int, ctypes.c_int, wintypes.HICON,
+                                           ctypes.c_int, ctypes.c_int, wintypes.UINT, wintypes.HBRUSH, wintypes.UINT]
+        self.gdi32 = ctypes.windll.gdi32
+        self.gdi32.CreateSolidBrush.argtypes = [wintypes.COLORREF]
+        self.gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
+        self.user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
+        self.user32.FillRect.restype = ctypes.c_int
+        self.gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+        self.gdi32.DeleteObject.restype = wintypes.BOOL
+
+        self.gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
+        self.gdi32.SetTextColor.restype = wintypes.COLORREF
+        self.gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
+        self.gdi32.SetBkMode.restype = ctypes.c_int
+        self.user32.DrawTextW.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int,
+                                          ctypes.POINTER(wintypes.RECT), wintypes.UINT]
+        self.user32.DrawTextW.restype = ctypes.c_int
         self.hwnd = top_level_hwnd(root.winfo_id())
         self._install_wndproc()
         self.data = self._NotifyIconDataW()
@@ -188,7 +238,17 @@ class NativeTray:
         self.data.uCallbackMessage = self.WM_TRAY
         icon_resource = ctypes.cast(ctypes.c_void_p(32512), wintypes.LPCWSTR)
         self.data.hIcon = self.user32.LoadIconW(None, icon_resource)  # IDI_APPLICATION
-        self.set_status("Gaze agent ready")
+        self.user32.LoadImageW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                                          ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        self.user32.LoadImageW.restype = wintypes.HICON
+        self.user32.DestroyIcon.argtypes = [wintypes.HICON]
+        size = self.user32.GetSystemMetrics(49)  # SM_CXSMICON
+        self.icons = {
+            state: self.user32.LoadImageW(None, str(Path(__file__).with_name("icons") / f"{state}.ico"),
+                                          1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            for state in ("idle", "active", "paused", "offline")
+        }
+        self.set_status("Gaze", "idle")
         self._added = bool(self.shell32.Shell_NotifyIconW(self.NIM_ADD, ctypes.byref(self.data)))
         self._poll_timer = self.root.after(40, self._drain_native_actions)
 
@@ -209,6 +269,16 @@ class NativeTray:
                                            wintypes.WPARAM, wintypes.LPARAM)
 
         def wndproc(hwnd, message, wparam, lparam):
+            if message == self.WM_MEASUREITEM and lparam:
+                measured = ctypes.cast(lparam, ctypes.POINTER(self._MeasureItemStruct)).contents
+                if measured.CtlType == self.ODT_MENU:
+                    self._measure_menu_item(measured)
+                    return 1
+            if message == self.WM_DRAWITEM and lparam:
+                drawn = ctypes.cast(lparam, ctypes.POINTER(self._DrawItemStruct)).contents
+                if drawn.CtlType == self.ODT_MENU:
+                    self._draw_menu_item(drawn)
+                    return 1
             if message == self.taskbar_created:
                 self._native_actions.append("readd")
                 return 0
@@ -222,7 +292,9 @@ class NativeTray:
                 if lparam == self.WM_LBUTTONDBLCLK:
                     self._native_actions.append("open")
                 elif lparam == self.WM_RBUTTONUP:
-                    self._native_actions.append("menu")
+                    point = wintypes.POINT()
+                    if self.user32.GetCursorPos(ctypes.byref(point)):
+                        self._native_actions.append(point)
                 return 0
             return self.call_proc(self.old_wndproc, hwnd, message, wparam, lparam)
 
@@ -238,45 +310,154 @@ class NativeTray:
             action = self._native_actions.popleft()
             if action == "readd":
                 self._readd_icon()
-            elif action == "menu":
-                self._show_menu()
+            elif isinstance(action, wintypes.POINT):
+                self._show_menu(action)
             elif action in self.callbacks:
                 self.callbacks[action]()
         self._poll_timer = self.root.after(40, self._drain_native_actions)
 
-    def set_status(self, summary: str) -> None:
-        self.data.szTip = ("Gaze — " + summary)[:127]
+    def set_status(self, summary: str, state: str = "idle") -> None:
+        self._state = state
+        tip = ("Gaze — " + summary)[:127]
+        icon = self.icons.get(state) or self.data.hIcon
+        if self.data.szTip == tip and self.data.hIcon == icon:
+            return
+        self.data.szTip = tip
+        self.data.hIcon = icon
         if getattr(self, "data", None) and getattr(self, "_added", False):
             self.shell32.Shell_NotifyIconW(self.NIM_MODIFY, ctypes.byref(self.data))
 
     def _readd_icon(self):
         self._added = bool(self.shell32.Shell_NotifyIconW(self.NIM_ADD, ctypes.byref(self.data)))
 
-    def _show_menu(self):
+    def _show_menu(self, point=None):
+        try:
+            self._native_menu(point)
+        except (OSError, AttributeError, TypeError):
+            self._plain_native_menu(point)
+
+
+    def _menu_text(self):
         lang = self.language
-        labels = ({"open": "Open Gaze", "pause": "Pause collection", "resume": "Resume collection",
+        labels = ({"open": "Open Gaze", "pause": "Pause", "resume": "Resume",
                    "logout": "Sign out", "quit": "Quit Gaze", "status": "Status"} if lang == "en" else
-                  {"open": "Открыть Gaze", "pause": "Приостановить сбор", "resume": "Продолжить сбор",
+                  {"open": "Открыть Gaze", "pause": "Приостановить", "resume": "Возобновить",
                    "logout": "Выйти из аккаунта", "quit": "Завершить Gaze", "status": "Состояние"})
+        items = [(self.ID_OPEN, "open", labels["open"])]
+        if getattr(self, "_state", "active") != "idle":
+            items.append((self.ID_PAUSE, "toggle_pause",
+                          labels["resume"] if self.callbacks["paused"]() else labels["pause"]))
+        if self.callbacks.get("signed_in", lambda: True)():
+            items.append((self.ID_LOGOUT, "logout", labels["logout"]))
+        items.append((self.ID_QUIT, "quit", labels["quit"]))
+        return labels, items
+
+    @staticmethod
+    def _color(r, g, b):
+        return r | (g << 8) | (b << 16)
+
+    def _insert_owner_item(self, menu, item_id, disabled=False):
+        item = self._MenuItemInfoW()
+        item.cbSize = ctypes.sizeof(item)
+        item.fMask = self.MIIM_FTYPE | self.MIIM_ID | self.MIIM_DATA | self.MIIM_STATE
+        item.fType = self.MFT_OWNERDRAW
+        item.fState = self.MFS_DISABLED if disabled else 0
+        item.wID = item_id
+        item.dwItemData = item_id
+        if not self.user32.InsertMenuItemW(menu, 0xFFFFFFFF, True, ctypes.byref(item)):
+            raise ctypes.WinError()
+
+    def _measure_menu_item(self, item):
+        unit = max(16, self.user32.GetSystemMetrics(49))
+        item.itemWidth = unit * 10
+        item.itemHeight = unit * 2 if item.itemData == self.ID_HEADER else 5 if item.itemData == self.ID_SEPARATOR else unit + 10
+
+    def _draw_menu_item(self, item):
+        row = item.rcItem
+        selected = bool(item.itemState & self.ODS_SELECTED) and item.itemData not in (self.ID_HEADER, self.ID_SEPARATOR)
+        background = self._color(194, 24, 91) if selected else self._color(30, 31, 40)
+        if item.itemData == self.ID_HEADER:
+            background = self._color(39, 40, 51)
+        brush = self.gdi32.CreateSolidBrush(background)
+        self.user32.FillRect(item.hDC, ctypes.byref(row), brush)
+        self.gdi32.DeleteObject(brush)
+        if item.itemData == self.ID_SEPARATOR:
+            line = wintypes.RECT(row.left + 10, row.top + 3, row.right - 10, row.top + 4)
+            brush = self.gdi32.CreateSolidBrush(self._color(65, 66, 78))
+            self.user32.FillRect(item.hDC, ctypes.byref(line), brush)
+            self.gdi32.DeleteObject(brush)
+            return
+
+        self.gdi32.SetBkMode(item.hDC, 1)  # TRANSPARENT
+        if item.itemData == self.ID_HEADER:
+            size = self.user32.GetSystemMetrics(49)
+            self.user32.DrawIconEx(item.hDC, row.left + 8, row.top + size // 2, self.data.hIcon,
+                                   size, size, 0, None, 3)
+            row.left += size + 2
+        text = self._menu_titles.get(item.itemData, "")
+        if item.itemData == self.ID_QUIT and not selected:
+            color = self._color(255, 129, 148)
+        else:
+            color = self._color(255, 255, 255) if selected else self._color(222, 223, 232)
+        self.gdi32.SetTextColor(item.hDC, color)
+        text_rect = wintypes.RECT(row.left + 14, row.top, row.right - 10, row.bottom)
+        self.user32.DrawTextW(item.hDC, text, -1, ctypes.byref(text_rect), self.DT_LEFT | self.DT_VCENTER | self.DT_SINGLELINE | self.DT_END_ELLIPSIS)
+
+    def _native_menu(self, point=None):
+        labels, items = self._menu_text()
         menu = self.user32.CreatePopupMenu()
-        status = self.callbacks["status"]()
-        self.user32.AppendMenuW(menu, 0x2, 0, f'{labels["status"]}: {status[:80]}')  # MF_DISABLED
-        self.user32.AppendMenuW(menu, 0x800, 0, "-")
-        self.user32.AppendMenuW(menu, 0, self.ID_OPEN, labels["open"])
-        pause_label = labels["resume"] if self.callbacks["paused"]() else labels["pause"]
-        self.user32.AppendMenuW(menu, 0, self.ID_PAUSE, pause_label)
-        self.user32.AppendMenuW(menu, 0, self.ID_LOGOUT, labels["logout"])
-        self.user32.AppendMenuW(menu, 0x800, 0, "-")
-        self.user32.AppendMenuW(menu, 0, self.ID_QUIT, labels["quit"])
-        point = wintypes.POINT()
-        self.user32.GetCursorPos(ctypes.byref(point))
-        self.user32.SetForegroundWindow(self.hwnd)
-        command = self.user32.TrackPopupMenu(menu, self.TPM_RIGHTBUTTON | self.TPM_RETURNCMD,
-                                             point.x, point.y, 0, self.hwnd, None)
-        self.user32.DestroyMenu(menu)
-        actions = {self.ID_OPEN: "open", self.ID_PAUSE: "toggle_pause",
-                   self.ID_LOGOUT: "logout", self.ID_QUIT: "quit"}
-        action = actions.get(command)
+        if not menu:
+            raise ctypes.WinError()
+        try:
+            self._menu_titles = {ident: text for ident, _, text in items}
+            self._menu_titles[self.ID_HEADER] = self.callbacks["status"]()
+            self._insert_owner_item(menu, self.ID_HEADER, True)
+            separated = False
+            for ident, action, _ in items:
+                if not separated and action in ("logout", "quit"):
+                    self._insert_owner_item(menu, self.ID_SEPARATOR, True)
+                    separated = True
+                self._insert_owner_item(menu, ident)
+            if point is None:
+                point = wintypes.POINT()
+                if not self.user32.GetCursorPos(ctypes.byref(point)):
+                    raise ctypes.WinError()
+            flags = self.TPM_RIGHTBUTTON | self.TPM_RETURNCMD | self.TPM_RIGHTALIGN | self.TPM_BOTTOMALIGN
+            self.user32.SetForegroundWindow(self.hwnd)
+            command = self.user32.TrackPopupMenu(menu, flags, point.x, point.y, 0, self.hwnd, None)
+        finally:
+            self.user32.DestroyMenu(menu)
+            # Required for TrackPopupMenu's dismissal behavior, including a withdrawn Tk owner.
+            if hasattr(self.user32, "PostMessageW"):
+                self.user32.PostMessageW(self.hwnd, self.WM_NULL, 0, 0)
+        action = next((entry[1] for entry in items if entry[0] == command), None)
+        if action:
+            self.callbacks[action]()
+
+    def _plain_native_menu(self, point=None):
+        """Last-resort system menu if owner-draw menu creation fails."""
+        labels, items = self._menu_text()
+        menu = self.user32.CreatePopupMenu()
+        if not menu:
+            return
+        try:
+            self.user32.AppendMenuW(menu, 0x2, 0, f'{labels["status"]}: {self.callbacks["status"]()[:64]}')
+            self.user32.AppendMenuW(menu, 0x800, 0, "-")
+            for item_id, action, title in items:
+                if action in ("logout", "quit"):
+                    self.user32.AppendMenuW(menu, 0x800, 0, "-")
+                self.user32.AppendMenuW(menu, 0, item_id, title)
+            if point is None:
+                point = wintypes.POINT()
+                self.user32.GetCursorPos(ctypes.byref(point))
+            self.user32.SetForegroundWindow(self.hwnd)
+            flags = self.TPM_RIGHTBUTTON | self.TPM_RETURNCMD | self.TPM_RIGHTALIGN | self.TPM_BOTTOMALIGN
+            command = self.user32.TrackPopupMenu(menu, flags, point.x, point.y, 0, self.hwnd, None)
+        finally:
+            self.user32.DestroyMenu(menu)
+            if hasattr(self.user32, "PostMessageW"):
+                self.user32.PostMessageW(self.hwnd, self.WM_NULL, 0, 0)
+        action = next((entry[1] for entry in items if entry[0] == command), None)
         if action:
             self.callbacks[action]()
 
@@ -290,6 +471,10 @@ class NativeTray:
             self._poll_timer = None
         if self._added:
             self.shell32.Shell_NotifyIconW(self.NIM_DELETE, ctypes.byref(self.data))
+        for icon in self.icons.values():
+            if icon:
+                self.user32.DestroyIcon(icon)
+        self.icons.clear()
         self._set_long(self.hwnd, -4, self.old_wndproc)
         self.wndproc_callback = None
 

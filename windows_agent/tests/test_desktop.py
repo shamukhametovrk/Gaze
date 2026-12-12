@@ -75,28 +75,23 @@ def test_show_restores_and_focuses_the_existing_window():
     assert app.root.calls == ["deiconify", ("state", "normal"), "lift", "focus"]
 
 
-def test_tray_status_covers_login_consent_pause_and_pending_queue():
-    class Store:
-        def all(self):
-            return [{"state": "pending"}, {"state": "rejected"}, {"state": "pending"}]
-
+def test_tray_status_covers_login_consent_and_pause():
     class Collector:
         status = "Сбор активен"
         paused = False
 
     app = GazeWindow.__new__(GazeWindow)
     app.api = type("Api", (), {"token": "session"})()
-    app.store = Store()
     app.collector = Collector()
     app.language = Variable("en")
     app.consent_var = Variable(True)
     status = app.tray_status()
-    assert "Signed in" in status and "Collection active" in status and "queue 2" in status
+    assert status == "Active"
 
     app.collector.paused = True
-    assert "Collection paused" in app.tray_status()
+    assert app.tray_status() == "Paused"
     app.consent_var.set(False)
-    assert "Allow Gaze" in app.tray_status()
+    assert app.tray_status() == "Permission required"
 
 
 def test_native_tray_menu_includes_status_and_dispatches_pause():

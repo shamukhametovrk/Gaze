@@ -26,8 +26,16 @@ if (Test-Path -LiteralPath $dist) {
 New-Item -ItemType Directory -Path $dist | Out-Null
 Push-Location $repo
 try {
-    & $python -m PyInstaller --noconfirm --clean --onefile --windowed --name Gaze --paths $repo windows_agent\run.pyw
+    & $python -m PyInstaller --noconfirm --clean --onefile --windowed --name Gaze --add-data "windows_agent/icons:windows_agent/icons" --paths $repo windows_agent\run.pyw
     if ($LASTEXITCODE -ne 0) { throw "Building Gaze.exe failed" }
+    $archive = & $python -m PyInstaller.utils.cliutils.archive_viewer -l (Join-Path $dist "Gaze.exe")
+    if ($LASTEXITCODE -ne 0) { throw "Cannot inspect Gaze.exe" }
+    $listing = ($archive -join "`n").Replace('\\', '\')
+    foreach ($icon in Get-ChildItem windows_agent/icons -File) {
+        if (-not $listing.Contains("windows_agent\icons\$($icon.Name)'")) {
+            throw "Missing agent icon in Gaze.exe: $($icon.Name)"
+        }
+    }
     & $python -m PyInstaller --noconfirm --clean --onefile --windowed --name GazeLauncher --paths $repo windows_agent\bootstrap.py
     if ($LASTEXITCODE -ne 0) { throw "Building GazeLauncher.exe failed" }
     & $python -m PyInstaller --noconfirm --clean --onefile --windowed --name GazeUpdate --paths $repo windows_agent\update_helper.py

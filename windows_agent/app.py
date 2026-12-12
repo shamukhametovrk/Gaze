@@ -12,6 +12,7 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 
 from .agent import Collector
+from .theme import ACCENT, apply_theme
 from .api import ApiError, GazeApi
 from .store import QueueStore
 from .token_vault import TokenVault
@@ -39,8 +40,8 @@ class GazeWindow:
     TEXT = {
         "en": {"Gaze Windows agent": "Gaze Windows agent", "Gaze API URL": "Gaze API URL", "Password": "Password",
                "Sign in": "Sign in", "Sign out": "Sign out", "Quit": "Quit",
-               "Pause collection": "Pause collection", "Resume collection": "Resume collection",
-               "Collection paused": "Collection paused",
+               "Pause collection": "Pause", "Resume collection": "Resume",
+               "Collection paused": "Paused",
                "Check for updates": "Check for updates", "Update check failed": "Update check failed",
                "Gaze is up to date.": "Gaze is up to date.",
                "Version {} is available. Install it?": "Version {} is available. Install it?",
@@ -53,8 +54,8 @@ class GazeWindow:
                "Queue: {} pending, {} rejected": "Queue: {} pending, {} rejected",
                "Queue: {} pending, {} rejected, {} lost": "Queue: {} pending, {} rejected, {} lost",
                "This app reads the foreground process name only.": "This app reads the foreground process name only.",
-               "Разрешите сбор активности": "Allow activity collection", "Ожидается подключение к системе": "Waiting for Gaze connection",
-               "Сбор активен": "Collection active", "Устройство заблокировано": "Device is locked",
+               "Разрешите сбор активности": "Permission required", "Ожидается подключение к системе": "Waiting for Gaze connection",
+               "Сбор активен": "Active", "Устройство заблокировано": "Device is locked",
                "Устройство спит": "Device is sleeping",
                "Ожидается активное приложение": "Waiting for a foreground app", "Incorrect password": "Incorrect password",
                "Connection error": "Connection error", "Connecting…": "Connecting…", "Signing out…": "Signing out…",
@@ -71,8 +72,8 @@ class GazeWindow:
         # Error labels shared by connection, authentication, and API version checks.
         "ru": {"Gaze Windows agent": "Агент Gaze для Windows", "Gaze API URL": "Адрес API Gaze", "Password": "Пароль",
                "Sign in": "Войти", "Sign out": "Выйти", "Quit": "Завершить работу",
-               "Pause collection": "Приостановить сбор", "Resume collection": "Продолжить сбор",
-               "Collection paused": "Сбор приостановлен",
+               "Pause collection": "Приостановить", "Resume collection": "Возобновить",
+               "Collection paused": "На паузе",
                "Check for updates": "Проверить обновления", "Update check failed": "Не удалось проверить обновления",
                "Gaze is up to date.": "Установлена актуальная версия Gaze.",
                "Version {} is available. Install it?": "Доступна версия {}. Установить её?",
@@ -85,8 +86,8 @@ class GazeWindow:
                "Queue: {} pending, {} rejected": "В очереди: {} ожидают, {} отклонены",
                "Queue: {} pending, {} rejected, {} lost": "В очереди: {} ожидают, {} отклонены, {} потеряны",
                "This app reads the foreground process name only.": "Приложение читает только имя активного процесса.",
-               "Разрешите сбор активности": "Разрешите сбор активности", "Ожидается подключение к системе": "Ожидается подключение к системе",
-               "Сбор активен": "Сбор активен", "Устройство заблокировано": "Устройство заблокировано",
+               "Разрешите сбор активности": "Нужно разрешение", "Ожидается подключение к системе": "Ожидается подключение к системе",
+               "Сбор активен": "Активен", "Устройство заблокировано": "Устройство заблокировано",
                "Устройство спит": "Устройство спит",
                "Ожидается активное приложение": "Ожидается активное приложение", "Incorrect password": "Неверный пароль",
                "Connection error": "Ошибка подключения", "Connecting…": "Подключение…", "Signing out…": "Выполняется выход…",
@@ -104,7 +105,7 @@ class GazeWindow:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Gaze Windows agent")
-        self.root.geometry("520x480")
+        self.root.withdraw()
         self.root.minsize(460, 360)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.config_path = data_dir() / "settings.json"
@@ -131,9 +132,16 @@ class GazeWindow:
         self.root.update_idletasks()
         screen_limit = max(420, self.root.winfo_screenheight() - 80)
         height = min(self.root.winfo_reqheight() + 24, screen_limit)
-        self.root.geometry(f"520x{height}")
-        self.root.minsize(460, min(height, screen_limit))
+        width = max(490, self.root.winfo_reqwidth())
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(width, height)
+        self.root.maxsize(width, height)
+        self.root.attributes("-alpha", 0.0)
+        self.root.deiconify()
+        self.root.bind("<Alt-F4>", lambda _: self.close())
+        self.root.update_idletasks()
         self._install_power_listener()
+        self.root.update_idletasks()
         self.collector.set_allowed(bool(self.config.get("consent", False)))
         if "autostart" not in self.config:
             self.config["autostart"] = True
@@ -144,55 +152,258 @@ class GazeWindow:
         self.root.after(500, self._refresh)
 
     def _build(self):
-        pad = {"padx": 12, "pady": 5}
-        frame = ttk.Frame(self.root, padding=12)
-        frame.pack(fill="both", expand=True)
-        self.heading_label = ttk.Label(frame, text=self.t("Gaze Windows agent"), font=("Segoe UI", 15, "bold"))
-        self.heading_label.pack(anchor="w", **pad)
-        lang = ttk.Combobox(frame, textvariable=self.language, values=("en", "ru"), state="readonly", width=6)
-        lang.pack(anchor="e")
-        lang.bind("<<ComboboxSelected>>", lambda _event: (self._save(), self._rebuild_labels()))
-        self.url_label = ttk.Label(frame, text=self.t("Gaze API URL"))
-        self.url_label.pack(anchor="w", **pad)
+        apply_theme(self.root)
+        self.pages = {}
+        self.labels = []
+        self.pending_login = False
+        self.consent_var = tk.BooleanVar(value=bool(self.config.get("consent")))
+        self.paused_var = tk.BooleanVar(value=self.collector.paused)
+        self.autostart_var = tk.BooleanVar(value=self.config.get("autostart", True))
         self.url_var = tk.StringVar(value=self.api.base_url)
-        self.url_entry = ttk.Entry(frame, textvariable=self.url_var)
-        self.url_entry.pack(fill="x", **pad)
-        if self.api.token:
-            self.url_entry.configure(state="disabled")
-        auth = ttk.Frame(frame)
-        auth.pack(fill="x", **pad)
-        self.password_label = ttk.Label(auth, text=self.t("Password"))
-        self.password_label.pack(side="left")
-        self.password = ttk.Entry(auth, show="•", width=28)
-        self.password.pack(side="left", padx=8, fill="x", expand=True)
-        self.login_button = ttk.Button(auth, text=self.t("Sign in"), command=self.login)
-        self.login_button.pack(side="right")
-        self.consent_var = tk.BooleanVar(value=False)
-        self.consent = ttk.Checkbutton(frame, text=self.t("Allow Gaze to record the foreground app"), variable=self.consent_var,
-                                       command=self.toggle_consent)
-        self.consent.pack(anchor="w", **pad)
-        self.paused_var = tk.BooleanVar(value=bool(self.collector.paused))
-        self.pause_button = ttk.Button(frame, text=self.t("Pause collection"), command=self.toggle_pause)
-        self.pause_button.pack(anchor="w", **pad)
-        self.autostart_var = tk.BooleanVar(value=bool(self.config.get("autostart", True)))
-        self.autostart = ttk.Checkbutton(frame, text=self.t("Start Gaze when I sign in to Windows"),
-                                         variable=self.autostart_var, command=self.toggle_autostart)
+        icons = Path(__file__).with_name("icons")
+        self.eyes = {state: tk.PhotoImage(file=str(icons / f"{state}.png"))
+                     for state in ("idle", "active", "paused", "offline")}
+        self.eye_state = None
+        self.eye_strips = {state: tk.PhotoImage(file=str(icons / f"open-{state}.png"))
+                           for state in self.eyes}
+        self.eye_frame = tk.PhotoImage(width=64, height=64)
+        self.eye_timer = None
+
+        def label(parent, en, ru, **options):
+            widget = ttk.Label(parent, **options)
+            self.labels.append((widget, en, ru))
+            return widget
+
+        def button(parent, en, ru, command, primary=False):
+            widget = ttk.Button(parent, command=command, width=0,
+                                style="Primary.TButton" if primary else "TButton")
+            self.labels.append((widget, en, ru))
+            return widget
+
+        header = ttk.Frame(self.root, padding=(16, 0, 10, 0))
+        header.pack(fill="x")
+        brand = self.brand = ttk.Label(header, image=self.eyes["idle"], text="GAZE", compound="left", style="Brand.TLabel")
+        brand.pack(side="left")
+        for widget in (header, brand):
+            widget.bind("<ButtonPress-1>", self._begin_drag)
+            if sys.platform != "win32":
+                widget.bind("<B1-Motion>", self._drag)
+        for text, action in (("×", self.close), ("−", self.root.iconify)):
+            ttk.Button(header, text=text, width=2, command=action).pack(side="right", padx=2)
+        self.nav_icons = {key: tk.PhotoImage(file=str(icons / f"{key}.png")) for key in ("settings", "back")}
+        self.navigation = ttk.Button(header, command=self._navigate)
+        self.navigation.pack(side="right", padx=4)
+        tk.Frame(self.root, height=2, background=ACCENT).pack(fill="x")
+        body = ttk.Frame(self.root, padding=(24, 16, 24, 20))
+        body.pack(fill="both", expand=True)
+        for key, en, ru in (("login", "Connect", "Подключение"),
+                            ("consent", "Can I remember your activity?", "Разрешишь мне запоминать твою активность?"),
+                            ("home", "Activity", "Активность"),
+                            ("settings", "Settings", "Настройки")):
+            page = ttk.Frame(body)
+            page.grid(row=0, column=0, sticky="nsew")
+            self.pages[key] = page
+            if key != "home":
+                label(page, en, ru, wraplength=415, font=("Segoe UI", 15, "bold")).pack(anchor="w", pady=(0, 12))
+        body.columnconfigure(0, weight=1)
+        body.rowconfigure(0, weight=1)
+
+        login = self.pages["login"]
+        label(login, "Server address", "Адрес сервера").pack(anchor="w")
+        self.url_entry = ttk.Entry(login, textvariable=self.url_var)
+        self.url_entry.pack(fill="x", pady=(4, 12))
+        label(login, "Password", "Пароль").pack(anchor="w")
+        row = ttk.Frame(login)
+        row.pack(fill="x", pady=4)
+        self.password = ttk.Entry(row, show="•")
+        self.password.pack(side="left", fill="x", expand=True)
+        self.password.bind("<Return>", lambda _: self.login())
+        self.reveal = ttk.Button(row, width=9, command=self._reveal)
+        self.reveal.pack(side="right", padx=(6, 0))
+        self.feedback = ttk.Label(login, wraplength=420, foreground="#ff8194")
+        self.feedback.pack(anchor="w", pady=8)
+        self.login_button = button(login, "Connect", "Подключиться", self.login, True)
+        self.login_button.pack(side="bottom", fill="x")
+
+        consent = self.pages["consent"]
+        label(consent, "I will remember which apps you use and for how long. After sign-in, I will send the active process name and usage time to your server.",
+              "Я буду запоминать, какие приложения ты используешь и сколько времени в них проводишь. После входа я буду отправлять имя активного процесса и время его использования на твой сервер.",
+              wraplength=400, justify="left").pack(anchor="w", pady=14)
+        label(consent, "You can revoke permission in Settings.",
+              "Ты можешь отозвать разрешение в настройках.", style="Muted.TLabel").pack(anchor="w")
+        actions = ttk.Frame(consent)
+        actions.pack(side="bottom", fill="x", pady=(14, 0))
+        button(actions, "Are you crazy?", "С ума сошел?", self._deny).pack(side="left")
+        button(actions, "Allow", "Разрешить", self._allow, True).pack(side="right")
+
+        home = self.pages["home"]
+        panel = ttk.Frame(home, style="Panel.TFrame", padding=(14, 26))
+        panel.pack(fill="both", expand=True, pady=(0, 10))
+        self.server = ttk.Label(panel, background="#242532", font=("Segoe UI", 19, "bold"),
+                                wraplength=396, justify="center")
+        self.server.pack(expand=True)
+        self.status = ttk.Label(panel, style="Queue.TLabel", wraplength=385)
+        self.status.pack(pady=(6, 0))
+        button(home, "Open in browser ↗", "Открыть в браузере ↗",
+               self._open_web).pack(side="bottom", fill="x")
+        self.pause_button = ttk.Button(home, command=self.toggle_pause, style="Primary.TButton")
+        self.pause_button.pack(side="bottom", fill="x", pady=10)
+
+        settings = self.pages["settings"]
+        def setting(en, ru):
+            line = ttk.Frame(settings, style="Panel.TFrame", padding=(12, 6))
+            line.pack(fill="x", pady=1)
+            label(line, en, ru, background="#242532").pack(side="left")
+            return line
+
+        language = setting("Language", "Язык")
+        self.languages = {}
+        for code, text in (("en", "EN"), ("ru", "RU")):
+            choice = ttk.Button(language, text=text, width=3,
+                                command=lambda value=code: self._switch_language(value))
+            choice.pack(side="right", padx=1)
+            self.languages[code] = choice
+
+        def toggle(line, variable, command):
+            control = tk.Canvas(line, width=46, height=28, background="#242532",
+                                highlightthickness=1, highlightbackground="#242532",
+                                highlightcolor="#ff8194", takefocus=True, cursor="hand2")
+            control.pack(side="right")
+
+            def paint(*_):
+                enabled = variable.get()
+                control.delete("all")
+                control.create_line(12, 14, 34, 14, width=20, capstyle="round",
+                                    fill=ACCENT if enabled else "#515363")
+                x = 34 if enabled else 12
+                control.create_oval(x-7, 7, x+7, 21, fill="#ffffff", outline="")
+
+            def change(_):
+                variable.set(not variable.get())
+                command()
+
+            variable.trace_add("write", paint)
+            control.bind("<Button-1>", change)
+            control.bind("<space>", change)
+            paint()
+
         if self._startup.available():
-            self.autostart.pack(anchor="w", **pad)
-        self.status = ttk.Label(frame, text=self.collector.status, wraplength=390)
-        self.status.pack(anchor="w", **pad)
-        self.queue = ttk.Label(frame, text=self.t("Queue: 0 pending, 0 rejected"))
-        self.queue.pack(anchor="w", **pad)
-        row = ttk.Frame(frame)
-        row.pack(fill="x", **pad)
-        self.logout_button = ttk.Button(row, text=self.t("Sign out"), command=self.logout)
+            toggle(setting("Start with Windows", "Автозапуск"), self.autostart_var, self.toggle_autostart)
+        self.permission = tk.BooleanVar()
+        toggle(setting("Activity tracking", "Запись активности"), self.permission, self._permission_changed)
+        version = setting(f"Version {VERSION}", f"Версия {VERSION}")
+        self.update_button = button(version, "Check for updates", "Проверить обновления", self.check_updates)
+        self.update_button.pack(side="right")
+        row = ttk.Frame(settings)
+        row.pack(side="bottom", fill="x", pady=(16, 0))
+        self.logout_button = button(row, "Sign out", "Выйти из аккаунта", self.logout)
         self.logout_button.pack(side="left")
-        self.quit_button = ttk.Button(row, text=self.t("Quit"), command=self.quit_app)
+        self.quit_button = button(row, "Quit", "Завершить работу", self.quit_app)
         self.quit_button.pack(side="right")
-        self.privacy = ttk.Label(frame, text=self.t("This app reads the foreground process name only."), foreground="#666")
-        self.privacy.pack(anchor="w", **pad)
-        self.update_button = ttk.Button(frame, text=self.t("Check for updates"), command=self.check_updates)
-        self.update_button.pack(anchor="e", **pad)
+        self._rebuild_labels()
+        self.root.update_idletasks()
+        body.configure(width=body.winfo_reqwidth(), height=max(330, body.winfo_reqheight()+30))
+        body.grid_propagate(False)
+        self._page(self._main_page())
+        self._sync_tray()
+
+    def _main_page(self):
+        if not self.consent_var.get():
+            return "consent"
+        return "home" if self.api.token else "login"
+
+    def _begin_drag(self, event):
+        if sys.platform == "win32":
+            import ctypes
+            from ctypes import wintypes
+
+            # Move the outer HWND as a unit. Tk geometry still assumes a caption.
+            user32 = ctypes.windll.user32
+            post = user32.PostMessageW
+            post.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            point = (event.x_root & 0xFFFF) | ((event.y_root & 0xFFFF) << 16)
+            user32.ReleaseCapture()
+            post(top_level_hwnd(self.root.winfo_id()), 0x00A1, 2, point)  # WM_NCLBUTTONDOWN, HTCAPTION
+            return "break"
+        self._offset = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
+
+    def _drag(self, event):
+        x, y = self._offset
+        self.root.geometry(f"+{event.x_root-x}+{event.y_root-y}")
+
+    def _page(self, name):
+        self.page = name
+        for key, frame in self.pages.items():
+            if key == name:
+                frame.grid()
+            else:
+                frame.grid_remove()
+        from urllib.parse import urlsplit
+        self.server.configure(text=urlsplit(self.api.base_url).netloc)
+        self.permission.set(self.consent_var.get())
+        self.navigation.configure(image=self.nav_icons["back" if name == "settings" else "settings"])
+        self.signed_in = bool(self.api.token)
+        self.logout_button.configure(state="normal" if self.signed_in else "disabled")
+        if name == "login":
+            self.password.configure(show="•")
+            self._rebuild_labels()
+            self.password.focus_set()
+        else:
+            self.root.focus_set()
+
+    def _navigate(self):
+        self._page(self._main_page() if self.page == "settings" else "settings")
+
+    def _switch_language(self, code):
+        self.language.set(code)
+        self._save()
+        self._rebuild_labels()
+
+    def _reveal(self):
+        self.password.configure(show="" if self.password.cget("show") else "•")
+        self._rebuild_labels()
+
+    def _rebuild_labels(self):
+        ru = self.language.get() == "ru"
+        self.root.title(self.t("Gaze Windows agent"))
+        for code, choice in self.languages.items():
+            choice.configure(style="Primary.TButton" if code == self.language.get() else "TButton")
+        for widget, english, russian in self.labels:
+            widget.configure(text=russian if ru else english)
+        visible = not self.password.cget("show")
+        self.reveal.configure(text=("Скрыть" if ru else "Hide") if visible else ("Показать" if ru else "Show"))
+        self.pause_button.configure(text=self.t("Resume collection" if self.collector.paused else "Pause collection"))
+
+    def _allow(self):
+        self.consent_var.set(True)
+        self.toggle_consent()
+        self._page(self._main_page())
+
+    def _deny(self):
+        self.consent_var.set(False)
+        self.toggle_consent()
+        self.root.withdraw()
+
+    def _permission_changed(self):
+        if self.permission.get():
+            self.permission.set(False)
+            self._page("consent")
+        else:
+            self.consent_var.set(False)
+            self.toggle_consent()
+
+    def _open_web(self):
+        import webbrowser
+        webbrowser.open(self.api.base_url)
+
+    def _login_finished(self, error):
+        self.pending_login = False
+        self.login_button.configure(state="normal")
+        self.url_entry.configure(state="normal")
+        self.feedback.configure(text=error)
+        if self.api.token and not error:
+            self._page(self._main_page())
+
 
     def _install_power_listener(self):
         if sys.platform != "win32":
@@ -209,15 +420,48 @@ class GazeWindow:
         set_long.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
         set_long.restype = ctypes.c_ssize_t
         hwnd = top_level_hwnd(self.root.winfo_id())
+        # Keep the native top-level handle for the tray, Alt+Tab and minimize.
+        style = get_long(hwnd, -16)
+        set_long(hwnd, -16, style & ~0x00C50000)  # caption, sizing frame, maximize
+        user32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
+                                        ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+        width, height = self.root.minsize()
+        # Tell Windows about the style change, then reapply Tk's client-area
+        # geometry. Tk may have cached the old caption/frame extents when the
+        # first geometry request was made; if left stale, the first move can
+        # snap the window to a different size.
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x37)  # NOMOVE|NOSIZE|NOZORDER|NOACTIVATE|FRAMECHANGED
+        self.root.geometry(f"{width}x{height}")
+        self.root.update_idletasks()
+
+        class MINMAXINFO(ctypes.Structure):
+            _fields_ = [("ptReserved", wintypes.POINT), ("ptMaxSize", wintypes.POINT),
+                        ("ptMaxPosition", wintypes.POINT), ("ptMinTrackSize", wintypes.POINT),
+                        ("ptMaxTrackSize", wintypes.POINT)]
+
         self._old_wndproc = get_long(hwnd, -4)  # GWLP_WNDPROC
         callback_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT,
                                            wintypes.WPARAM, wintypes.LPARAM)
         call_proc = user32.CallWindowProcW
         call_proc.argtypes = [ctypes.c_ssize_t, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         call_proc.restype = ctypes.c_ssize_t
+        user32.RedrawWindow.argtypes = [wintypes.HWND, ctypes.c_void_p, wintypes.HANDLE, wintypes.UINT]
 
         def wndproc(window, message, wparam, lparam):
-            if message == 0x0218:  # WM_POWERBROADCAST
+            if message == 0x0024:  # WM_GETMINMAXINFO
+                # Keep the native tracking bounds equal to the fixed client
+                # geometry, even when Windows recalculates bounds during a
+                # caption drag or restore from the notification area.
+                result = call_proc(self._old_wndproc, window, message, wparam, lparam)
+                info = ctypes.cast(lparam, ctypes.POINTER(MINMAXINFO)).contents
+                info.ptMinTrackSize.x = width
+                info.ptMinTrackSize.y = height
+                info.ptMaxTrackSize.x = width
+                info.ptMaxTrackSize.y = height
+                return 0
+            elif message == 0x0232:  # WM_EXITSIZEMOVE
+                user32.RedrawWindow(window, None, None, 0x0085)  # invalidate, erase, all children
+            elif message == 0x0218:  # WM_POWERBROADCAST
                 if wparam == 0x0004:  # PBT_APMSUSPEND
                     self.collector.system_suspend()
                 elif wparam in (0x0007, 0x0012):  # PBT_APMRESUMESUSPEND / AUTOMATIC
@@ -234,6 +478,8 @@ class GazeWindow:
         self._wndproc_callback = callback_type(wndproc)
         set_long(hwnd, -4, ctypes.cast(self._wndproc_callback, ctypes.c_void_p).value)
         self._wndproc_handle = hwnd
+        # Set the final outer HWND size only after the subclass can enforce it.
+        user32.SetWindowPos(hwnd, None, 0, 0, width, height, 0x36)
 
     def _restore_power_listener(self):
         if sys.platform == "win32" and hasattr(self, "_wndproc_callback"):
@@ -248,22 +494,6 @@ class GazeWindow:
         lang = self.language.get() if self.language.get() in self.TEXT else "en"
         return self.TEXT[lang].get(value, value)
 
-    def _rebuild_labels(self):
-        self.root.title(self.t("Gaze Windows agent"))
-        self.heading_label.configure(text=self.t("Gaze Windows agent"))
-        self.url_label.configure(text=self.t("Gaze API URL"))
-        self.password_label.configure(text=self.t("Password"))
-        self.login_button.configure(text=self.t("Sign in"))
-        self.logout_button.configure(text=self.t("Sign out"))
-        self.quit_button.configure(text=self.t("Quit"))
-        if hasattr(self, "pause_button"):
-            self.pause_button.configure(text=self.t("Resume collection") if self.collector.paused
-                                        else self.t("Pause collection"))
-        if hasattr(self, "autostart"):
-            self.autostart.configure(text=self.t("Start Gaze when I sign in to Windows"))
-        if hasattr(self, "update_button"):
-            self.update_button.configure(text=self.t("Check for updates"))
-
     def _start_worker(self, target):
         """Track background UI/API jobs so quit never closes SQLite under them."""
         def run():
@@ -277,11 +507,9 @@ class GazeWindow:
             self._workers.add(worker)
         worker.start()
         return worker
-        self.consent.configure(text=self.t("Allow Gaze to record the foreground app"))
-        self.privacy.configure(text=self.t("This app reads the foreground process name only."))
 
     def _save(self):
-        self.config["api_url"] = self.url_var.get().strip().rstrip("/")
+        self.config["api_url"] = self.api.base_url if hasattr(self, "api") else self.url_var.get().strip().rstrip("/")
         self.config["consent"] = bool(self.consent_var.get())
         self.config["language"] = self.language.get()
         self.config["autostart"] = bool(self.autostart_var.get()) if hasattr(self, "autostart_var") else bool(self.config.get("autostart", True))
@@ -315,23 +543,60 @@ class GazeWindow:
         self.root.focus_force()
 
     def tray_status(self):
+        ru = self.language.get() == "ru"
         if not self.api.token:
-            login = self.t("Not signed in")
-        else:
-            login = self.t("Signed in")
-        pending = sum(row["state"] == "pending" for row in self.store.all())
-        lost = int(getattr(self.store, "dropped_count", 0))
-        state = self.t(self.collector.status)
+            return "Не подключён" if ru else "Not connected"
         if not self.consent_var.get():
-            state = self.t("Allow Gaze to record the foreground app")
-        elif self.collector.paused:
-            state = self.t("Collection paused")
-        return f"{login}; {state}; queue {pending}; lost {lost}"
+            return "Нужно разрешение" if ru else "Permission required"
+        if getattr(self.api, "connected", None) is False:
+            return "Нет связи" if ru else "Offline"
+        if self.collector.paused:
+            return self.t("Collection paused")
+        return self.t(self.collector.status)
+
+    def _animate_eye(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        self._stop_eye()
+        self.eye_started = time.monotonic()
+        self._draw_eye()
+
+    def _stop_eye(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return
+        if self.eye_timer is not None:
+            self.root.after_cancel(self.eye_timer)
+            self.eye_timer = None
+
+    def _draw_eye(self):
+        fraction = (time.monotonic() - self.eye_started) / 0.780
+        if fraction >= 1 or self._closing:
+            self.eye_timer = None
+            self.brand.configure(image=self.eyes[self.eye_state])
+            return
+        strip = self.eye_strips[self.eye_state]
+        y = int(fraction * (strip.height() // 64)) * 64
+        self.root.tk.call(str(self.eye_frame), "copy", str(strip), "-from", 0, y, 64, y + 64,
+                          "-to", 0, 0, "-compositingrule", "set")
+        self.brand.configure(image=self.eye_frame)
+        self.eye_timer = self.root.after(16, self._draw_eye)
 
     def _sync_tray(self):
+        state = "active"
+        if not self.api.token or not self.consent_var.get():
+            state = "idle"
+        elif self.api.connected is False:
+            state = "offline"
+        elif self.collector.paused:
+            state = "paused"
+        if state != self.eye_state:
+            self.eye_state = state
+            if self.eye_timer is None:
+                self.brand.configure(image=self.eyes[state])
+            self.root.iconphoto(True, self.eyes[state])
         if self.tray:
             self.tray.language = self.language.get()
-            self.tray.set_status(self.tray_status())
+            self.tray.set_status(self.tray_status(), state)
 
     def tray_toggle_pause(self):
         self.toggle_pause()
@@ -404,7 +669,7 @@ class GazeWindow:
         self._worker = self._start_worker(work)
 
     def login(self):
-        if self._worker and self._worker.is_alive():
+        if self.pending_login or (self._worker and self._worker.is_alive()):
             return
         password = self.password.get()
         self.password.delete(0, tk.END)
@@ -418,23 +683,32 @@ class GazeWindow:
             messagebox.showinfo("Gaze", self.t("Wait for the previous server request to finish before signing in."))
             return
         try:
+            if not self.consent_var.get():
+                self._page("consent")
+                return
             self.api = GazeApi(self.url_var.get().strip())
         except ValueError as exc:
             messagebox.showerror("Gaze", str(exc))
             return
         self.collector.api = self.api
+        self.url_var.set(self.api.base_url)
         self._save()
+        self.pending_login = True
+        self.url_entry.configure(state="disabled")
         self.login_button.configure(state="disabled")
-        self.status.configure(text="Connecting…")
+        self.feedback.configure(text="Подключение…" if self.language.get() == "ru" else "Connecting…")
 
         def work():
+            error = ""
             try:
                 self.collector.login(password)
                 self.vault.save(self.api.token)
             except Exception as exc:
-                self.collector.status = self.login_error(exc)
+                self.api.token = None
+                error = self.login_error(exc)
+                self.collector.status = error
             finally:
-                self.root.after(0, lambda: self.login_button.configure(state="normal"))
+                self.root.after(0, lambda: self._login_finished(error))
 
         self._worker = self._start_worker(work)
 
@@ -451,15 +725,11 @@ class GazeWindow:
     def _refresh(self):
         if self._closing:
             return
-        if self.api.token is None:
+        if self.signed_in and not self.api.token and not self.pending_login:
             self.vault.save(None)
-        self.status.configure(text=self.t(self.collector.status))
-        self.url_entry.configure(state="disabled" if self.api.token else "normal")
-        items = self.store.all()
-        pending = sum(item["state"] == "pending" for item in items)
-        rejected = len(items) - pending
-        lost = int(getattr(self.store, "dropped_count", 0))
-        self.queue.configure(text=self.t("Queue: {} pending, {} rejected, {} lost").format(pending, rejected, lost))
+            self.feedback.configure(text=self.t(self.collector.status))
+            self._page(self._main_page())
+        self.status.configure(text=self.tray_status())
         self.pause_button.configure(text=self.t("Resume collection") if self.collector.paused
                                     else self.t("Pause collection"))
         self._sync_tray()
@@ -468,9 +738,11 @@ class GazeWindow:
     def run(self):
         if sys.platform == "win32":
             self.tray = NativeTray(self.root, {
+                "signed_in": lambda: bool(self.api.token),
                 "open": self.show, "toggle_pause": self.tray_toggle_pause, "paused": lambda: self.collector.paused,
                 "logout": self.logout, "quit": self.quit_app, "status": self.tray_status,
             }, self.language.get())
+            self._sync_tray()
         def loop():
             while not self._closing:
                 self.collector.tick()
@@ -479,6 +751,11 @@ class GazeWindow:
         self._agent_thread.start()
         if self._background and self.config.get("consent") and self.api.token:
             self.root.withdraw()
+        else:
+            self._animate_eye()
+        self.root.attributes("-alpha", 1.0)
+        self.root.bind("<Map>", self._animate_eye, add="+")
+        self.root.bind("<Unmap>", self._stop_eye, add="+")
         if self._update_health_file:
             self.root.update_idletasks()
             self.root.update()
