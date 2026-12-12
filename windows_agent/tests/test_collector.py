@@ -241,13 +241,21 @@ def test_changed_server_never_receives_saved_token_or_queue(tmp_path):
     assert len(store.pending()) == 1
 
 
-def test_language_switch_updates_heading_and_field_labels():
+def test_language_switch_updates_window_title_and_field_labels():
     class Label:
         def __init__(self):
             self.text = None
+            self.options = {}
 
         def configure(self, **kwargs):
-            self.text = kwargs["text"]
+            self.options.update(kwargs)
+            if "text" in kwargs:
+                self.text = kwargs["text"]
+
+    class Password:
+        def cget(self, name):
+            assert name == "show"
+            return "•"
 
     class Window:
         def title(self, value):
@@ -262,16 +270,18 @@ def test_language_switch_updates_heading_and_field_labels():
     app = GazeWindow.__new__(GazeWindow)
     app.language = Variable()
     app.root = Window()
-    app.heading_label, app.url_label, app.password_label = Label(), Label(), Label()
-    app.login_button, app.logout_button, app.quit_button = Label(), Label(), Label()
-    app.consent, app.privacy = Label(), Label()
+    app.labels = [(Label(), "Server address", "Адрес сервера"),
+                  (Label(), "Password", "Пароль")]
+    app.languages = {"en": Label(), "ru": Label()}
+    app.password, app.reveal = Password(), Label()
+    app.pause_button = Label()
+    app.collector = type("Collector", (), {"paused": False})()
+    app.t = lambda value: GazeWindow.TEXT[app.language.get()].get(value, value)
     app._rebuild_labels()
-    assert app.heading_label.text == "Агент Gaze для Windows"
-    assert app.url_label.text == "Адрес API Gaze"
-    assert app.password_label.text == "Пароль"
+    assert app.root.caption == "Агент Gaze для Windows"
+    assert [widget.text for widget, _, _ in app.labels] == ["Адрес сервера", "Пароль"]
     app.language.value = "en"
     app._rebuild_labels()
-    assert app.heading_label.text == "Gaze Windows agent"
-    assert app.url_label.text == "Gaze API URL"
-    assert app.password_label.text == "Password"
+    assert app.root.caption == "Gaze Windows agent"
+    assert [widget.text for widget, _, _ in app.labels] == ["Server address", "Password"]
     assert default_language() in ("en", "ru")
