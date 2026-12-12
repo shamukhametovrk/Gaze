@@ -16,7 +16,7 @@
 
 В окне Gaze появится адрес сервера. [Откройте сайт](web.md), чтобы увидеть первые записи.
 
-![Окно агента Windows](../assets/product/windows-agent.svg)
+![Окно агента Windows](../assets/product/windows-agent.png)
 
 | Цвет глаза | Состояние |
 | --- | --- |

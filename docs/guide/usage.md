@@ -2,7 +2,7 @@
 
 [Подключите агент Windows](windows.md) и [откройте свой сайт](web.md).
 
-![Страница «Мой день»](../assets/product/my-day.svg)
+![Страница «Мой день»](../assets/product/my-day.png)
 
 ## Посмотрите день
 

@@ -18,10 +18,12 @@ curl -fsSL https://raw.githubusercontent.com/shamukhametovrk/Gaze/main/deploy/in
 
 Откройте Gaze после установки. Нажмите **Разрешить**, чтобы записывать названия приложений и время работы. Введите адрес сайта (например, `https://gaze.example.org`) и пароль.
 
+![Окно Gaze после подключения к серверу](docs/assets/product/windows-agent.png)
+
 ## 3. Посмотрите свой день
 
 Переключитесь между двумя приложениями. [Войдите на свой сайт](https://shamukhametovrk.github.io/Gaze/guide/web/) и откройте **Мой день**. После отправки данных обновите страницу. Выберите отрезок на шкале, чтобы увидеть его длительность.
 
-![Шкала дня и время работы в приложениях](docs/assets/product/my-day.svg)
+![Шкала дня и время работы в приложениях](docs/assets/product/my-day.png)
 
 [Как читать шкалу и сравнивать приложения →](https://shamukhametovrk.github.io/Gaze/guide/usage/) · [Документация](https://shamukhametovrk.github.io/Gaze/)
