@@ -39,16 +39,57 @@ class QueueStore:
         row = self.db.execute("SELECT value FROM meta WHERE key='collector_id'").fetchone()
         self.collector_id = row[0] if row else (collector_id or str(uuid.uuid4()))
         self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('collector_id',?)", (self.collector_id,))
+        self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('paused','0')")
+        self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('dropped_count','0')")
         self.db.commit()
+
+    @property
+    @synchronized
+    def paused(self) -> bool:
+        row = self.db.execute("SELECT value FROM meta WHERE key='paused'").fetchone()
+        return bool(row and row[0] == "1")
+
+    @synchronized
+    def set_paused(self, paused: bool) -> None:
+        self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('paused',?)", ("1" if paused else "0",))
+        self.db.commit()
+
+    @property
+    @synchronized
+    def server_url(self) -> str | None:
+        row = self.db.execute("SELECT value FROM meta WHERE key='server_url'").fetchone()
+        return row[0] if row else None
+
+    @synchronized
+    def set_server_url(self, url: str | None) -> None:
+        if url is None:
+            self.db.execute("DELETE FROM meta WHERE key='server_url'")
+        else:
+            self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('server_url',?)", (url,))
+        self.db.commit()
+
+    @property
+    @synchronized
+    def dropped_count(self) -> int:
+        """Total intervals evicted from this local queue due to its size limit."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='dropped_count'").fetchone()
+        return int(row[0]) if row else 0
+
+    def _drop_oldest(self) -> bool:
+        """Remove one oldest row and durably count the data loss."""
+        row = self.db.execute("SELECT seq FROM events ORDER BY seq LIMIT 1").fetchone()
+        if not row:
+            return False
+        self.db.execute("DELETE FROM events WHERE seq=?", row)
+        self.db.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='dropped_count'")
+        self.db.commit()
+        return True
 
     def _trim(self) -> None:
         # SQLite's page limit is a hard ceiling. Keep headroom for database metadata.
         while self.path.exists() and self.path.stat().st_size > MAX_BYTES - PAGE_SIZE:
-            row = self.db.execute("SELECT seq FROM events ORDER BY seq LIMIT 1").fetchone()
-            if not row:
+            if not self._drop_oldest():
                 break
-            self.db.execute("DELETE FROM events WHERE seq=?", row)
-            self.db.commit()
         if self.path.exists() and self.path.stat().st_size > MAX_BYTES - PAGE_SIZE:
             self.db.execute("VACUUM")
 
@@ -65,11 +106,8 @@ class QueueStore:
                 self.db.rollback()
                 if "full" not in str(exc).lower():
                     raise
-                row = self.db.execute("SELECT seq FROM events ORDER BY seq LIMIT 1").fetchone()
-                if row is None:
+                if not self._drop_oldest():
                     raise
-                self.db.execute("DELETE FROM events WHERE seq=?", row)
-                self.db.commit()
 
     @synchronized
     def pending(self, limit: int = 500) -> list[dict[str, Any]]:
@@ -99,11 +137,8 @@ class QueueStore:
                 self.db.rollback()
                 if "full" not in str(exc).lower():
                     raise
-                oldest = self.db.execute("SELECT seq FROM events ORDER BY seq LIMIT 1").fetchone()
-                if oldest is None:
+                if not self._drop_oldest():
                     return
-                self.db.execute("DELETE FROM events WHERE seq=?", oldest)
-                self.db.commit()
 
     @synchronized
     def clear(self) -> None:

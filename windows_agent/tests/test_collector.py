@@ -1,4 +1,5 @@
 import uuid
+import time
 
 from windows_agent.agent import Collector
 from windows_agent.app import GazeWindow, default_language
@@ -38,6 +39,8 @@ class FakeClock:
 class FakeApi:
     def __init__(self):
         self.token = None
+        self.base_url = "https://gaze.example"
+        self.connected = True
         self.sent = []
 
     def login(self, password, collector_id):
@@ -54,9 +57,17 @@ class FakeApi:
 def setup(tmp_path):
     store = QueueStore(tmp_path / "queue.sqlite3")
     clock, probe, api = FakeClock(), FakeProbe(), FakeApi()
+    store.set_server_url(api.base_url)
     collector = Collector(store, api, probe, clock)
     collector.set_allowed(True)
     return collector, store, clock, probe, api
+
+
+def wait_for_sender(collector):
+    deadline = time.monotonic() + 2
+    while collector.sender_active and time.monotonic() < deadline:
+        time.sleep(0.005)
+    assert not collector.sender_active
 
 
 def test_consent_login_and_minute_flush_keeps_adjacent_ids(tmp_path):
@@ -68,6 +79,7 @@ def test_consent_login_and_minute_flush_keeps_adjacent_ids(tmp_path):
     first = collector.current_id
     clock.advance(60)
     collector.tick()
+    wait_for_sender(collector)
     event = collector.api.sent[0]
     assert event["interval_id"] == first
     assert event["end_reason"] == "periodic_flush"
@@ -88,6 +100,8 @@ def test_target_change_and_lock_close_intervals(tmp_path):
     clock.advance(3)
     probe.is_locked = True
     collector.tick()
+    wait_for_sender(collector)
+    collector.flush()
     assert [event["end_reason"] for event in collector.api.sent] == ["target_changed", "device_locked"]
 
 
@@ -128,6 +142,7 @@ def test_suspend_notification_closes_now_and_resume_starts_fresh(tmp_path):
 
 def test_400_422_isolate_rejected_rows(tmp_path):
     collector, store, clock, _, api = setup(tmp_path)
+    api.token = "token"
     api.send = lambda events, timeout=None: (_ for _ in ()).throw(ApiError(400, {
         "code": "invalid_event", "event_errors": [{"index": 0, "message": "bad target"}]
     }))
@@ -153,6 +168,8 @@ def test_offline_send_keeps_queue_and_collection_running(tmp_path):
     assert collector.running
     assert len(store.pending()) == 1
     assert store.pending()[0]["end_reason"] == "target_changed"
+    wait_for_sender(collector)
+    assert "нет связи" in collector.status
 
 
 def test_revoked_session_discards_current_and_queued_activity(tmp_path):
@@ -165,6 +182,7 @@ def test_revoked_session_discards_current_and_queued_activity(tmp_path):
         "code": "session_invalid", "message": "Session revoked",
     }))
     collector.tick()
+    wait_for_sender(collector)
     assert api.token is None
     assert collector.current_id is None
     assert store.all() == []
@@ -186,6 +204,41 @@ def test_queue_persists_and_respects_size_cap(tmp_path):
         store.add(event)
     assert store.bytes_on_disk <= 10_000_000
     assert len(QueueStore(tmp_path / "queue.sqlite3").all()) > 0
+
+
+def test_pause_is_persisted_and_does_not_stop_queue_delivery(tmp_path):
+    collector, store, clock, _, api = setup(tmp_path)
+    api.token = "token"
+    collector.tick()
+    clock.advance(10)
+    collector.set_paused(True)
+    assert store.paused is True
+    assert store.all()[0]["event"]["end_reason"] == "collector_stopped"
+    collector.tick()
+    assert not collector.running
+    assert collector.started is None
+    wait_for_sender(collector)
+    assert api.sent  # pause stops collection, not delivery
+
+    restored = Collector(store, api, FakeProbe(), clock)
+    assert restored.paused is True
+    restored.tick()
+    assert not restored.running
+    restored.set_paused(False)
+    assert store.paused is False
+
+
+def test_changed_server_never_receives_saved_token_or_queue(tmp_path):
+    collector, store, _, _, api = setup(tmp_path)
+    api.token = "old-token"
+    store.add({"interval_id": str(uuid.uuid4()), "collector_id": store.collector_id,
+               "source": "windows_agent", "target_type": "application", "target_id": "x.exe",
+               "measurement_basis": "windows_foreground_process", "started_at": "2026-01-01T00:00:00Z",
+               "ended_at": "2026-01-01T00:00:01Z", "end_reason": "target_closed"})
+    api.base_url = "https://other.example"
+    collector.flush()
+    assert api.sent == []
+    assert len(store.pending()) == 1
 
 
 def test_language_switch_updates_heading_and_field_labels():

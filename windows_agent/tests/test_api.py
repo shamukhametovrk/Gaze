@@ -1,0 +1,84 @@
+import json
+
+import pytest
+
+from windows_agent.api import ApiError, GazeApi, _NoRedirect
+
+
+class Response:
+    status = 200
+
+    def __init__(self, value):
+        self.value = value
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return json.dumps(self.value).encode()
+
+
+class Opener:
+    def __init__(self, values):
+        self.values = iter(values)
+        self.requests = []
+
+    def open(self, request, timeout):
+        self.requests.append(request)
+        return Response(next(self.values))
+
+
+@pytest.mark.parametrize("url", [
+    "https://gaze.example",
+    "https://gaze.example/",
+    "https://gaze.example/api/v1",  # old saved config
+    "http://localhost",
+    "http://127.0.0.1:8080",
+])
+def test_base_address_validation_and_normalization(url):
+    api = GazeApi(url)
+    assert api.api_url.startswith(api.base_url + "/api/v1")
+    assert "/api/v1" not in api.base_url
+
+
+@pytest.mark.parametrize("url", [
+    "http://gaze.example",
+    "http://localhost.example",
+    "https://gaze.example/api/v2",
+    "https://user:pass@gaze.example",
+    "https://gaze.example?next=x",
+])
+def test_rejects_insecure_or_non_base_urls(url):
+    with pytest.raises(ValueError):
+        GazeApi(url)
+
+
+def test_login_checks_api_version_without_auth_before_sending_password():
+    api = GazeApi("https://gaze.example")
+    opener = Opener([{"status": "ok", "api_version": 1}, {"session_token": "secret", "session_id": "id"}])
+    api._opener = opener
+    api.login("password", "collector")
+    health, login = opener.requests
+    assert health.full_url == "https://gaze.example/api/v1/health"
+    assert health.get_header("Authorization") is None
+    assert login.full_url == "https://gaze.example/api/v1/auth/sessions"
+    assert api.token == "secret"
+
+
+@pytest.mark.parametrize("health", [{"status": "ok"}, {"api_version": "1"}, {"api_version": 2}])
+def test_incompatible_api_stops_before_password_request(health):
+    api = GazeApi("https://gaze.example")
+    opener = Opener([health])
+    api._opener = opener
+    with pytest.raises(ApiError):
+        api.login("password", "collector")
+    assert len(opener.requests) == 1
+    assert opener.requests[0].full_url.endswith("/health")
+
+
+def test_redirects_are_not_followed():
+    handler = _NoRedirect()
+    assert handler.redirect_request(None, None, 302, "Found", {}, "https://other.example") is None

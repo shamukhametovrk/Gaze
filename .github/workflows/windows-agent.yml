@@ -1,0 +1,65 @@
+name: Windows agent package
+
+on:
+  pull_request:
+  push:
+    tags: ["agent-v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and test tools
+        run: python -m pip install --upgrade pip pyinstaller pytest
+      - name: Run Windows agent tests (including DPAPI)
+        run: python -m pytest -q windows_agent/tests
+      - name: Verify tag version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (python -c "from windows_agent.version import VERSION; print(VERSION)").Trim()
+          if ("agent-v$version" -ne "${{ github.ref_name }}") { throw "Git tag must match windows_agent/version.py ($version)" }
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build agent, launcher, updater, package, and installer
+        shell: pwsh
+        run: .\windows_agent\build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gaze-windows-agent
+          path: |
+            dist/Gaze-Setup-*-x64.exe
+            dist/gaze-agent-*-windows-x64.zip
+            dist/gaze-agent-release.json
+          if-no-files-found: error
+      - name: Publish stable agent release and verify immutability
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $version = (python -c "from windows_agent.version import VERSION; print(VERSION)").Trim()
+          gh release create "${{ github.ref_name }}" `
+            "dist/Gaze-Setup-$version-x64.exe" `
+            "dist/gaze-agent-$version-windows-x64.zip" `
+            "dist/gaze-agent-release.json" `
+            --title "Gaze Windows Agent $version" `
+            --notes "Per-user Windows installer and integrity-verified update assets."
+          $immutable = $false
+          for ($attempt = 0; $attempt -lt 12; $attempt++) {
+            $immutableText = gh api "repos/${{ github.repository }}/releases/tags/${{ github.ref_name }}" --jq '.immutable' 2>$null
+            if ($immutableText -eq "true") { $immutable = $true; break }
+            Start-Sleep -Seconds 5
+          }
+          if (-not $immutable) {
+            throw "GitHub did not mark this release immutable. Enable immutable releases in repository settings, then publish a new agent version."
+          }

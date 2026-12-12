@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -40,17 +41,23 @@ class Clock:
 
 with tempfile.TemporaryDirectory() as folder:
     store = QueueStore(Path(folder) / "queue.sqlite3")
-    api = GazeApi(os.environ.get("GAZE_API_URL", "http://127.0.0.1:8000/api/v1"))
-    api.login(os.environ["INITIAL_PASSWORD"], store.collector_id)
+    api = GazeApi(os.environ.get("GAZE_API_URL", "http://127.0.0.1:8000"))
     probe, clock = Probe(), Clock()
     agent = Collector(store, api, probe, clock)
-    agent.set_allowed(True)
-    agent.tick()
-    clock.advance(10)
-    probe.active = Foreground("gaze-smoke-next.exe", "Gaze smoke next")
-    agent.tick()
-    assert store.pending() == []
-    assert agent.logout()
-    assert api.token is None
-    store.close()
+    try:
+        agent.login(os.environ["INITIAL_PASSWORD"])
+        agent.set_allowed(True)
+        agent.tick()
+        clock.advance(10)
+        probe.active = Foreground("gaze-smoke-next.exe", "Gaze smoke next")
+        agent.tick()
+        deadline = time.monotonic() + 10
+        while agent.sender_active and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not agent.sender_active
+        assert store.pending() == []
+        assert agent.logout()
+        assert api.token is None
+    finally:
+        store.close()
 print("Windows collector smoke test passed")

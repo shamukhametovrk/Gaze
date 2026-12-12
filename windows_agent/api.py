@@ -7,6 +7,17 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+
+API_VERSION = 1
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward passwords or bearer tokens to a redirect target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 @dataclass
@@ -21,31 +32,89 @@ class ApiError(Exception):
 
 class GazeApi:
     def __init__(self, base_url: str, timeout: float = 5):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = base_url
         self.timeout = timeout
         self.token: str | None = None
+        self.connected: bool | None = None
+        self._opener = urllib.request.build_opener(_NoRedirect())
 
-    def _request(self, method: str, path: str, body: dict | None = None, timeout: float | None = None):
+    @property
+    def base_url(self) -> str:
+        return self._base_url
+
+    @base_url.setter
+    def base_url(self, value: str) -> None:
+        self._base_url = self._normalize_base_url(value)
+        self.api_url = self._base_url + "/api/v1"
+
+    @staticmethod
+    def _normalize_base_url(value: str) -> str:
+        """Validate and normalize a user's instance URL (never an API path)."""
+        raw = str(value).strip()
+        try:
+            parts = urlsplit(raw)
+            port = parts.port  # force validation of malformed ports
+        except ValueError as exc:
+            raise ValueError("Invalid Gaze server address") from exc
+        host = (parts.hostname or "").lower()
+        if parts.scheme not in ("https", "http") or not host:
+            raise ValueError("Enter a complete HTTPS Gaze server address")
+        local_http = parts.scheme == "http" and host in ("localhost", "127.0.0.1")
+        if parts.scheme != "https" and not local_http:
+            raise ValueError("HTTP is allowed only for localhost or 127.0.0.1")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("Credentials must not be included in the server address")
+        path = parts.path.rstrip("/")
+        # Older saved configurations used to ask for the API URL. Accept that
+        # exact suffix while keeping and displaying the instance base address.
+        if path.endswith("/api/v1"):
+            path = path[:-7].rstrip("/")
+        if path or parts.query or parts.fragment:
+            raise ValueError("Enter the base Gaze address without a path")
+        netloc = parts.netloc
+        normalized = urlunsplit((parts.scheme.lower(), netloc, "", "", ""))
+        return normalized.rstrip("/")
+
+    def check_api_version(self) -> int:
+        """Fetch public health metadata before any credential can be sent."""
+        _, result = self._request("GET", "/health", authenticated=False)
+        version = result.get("api_version")
+        if type(version) is not int:
+            raise ApiError(0, {"code": "api_version_missing"})
+        if version != API_VERSION:
+            raise ApiError(0, {"code": "api_version_unsupported", "api_version": version})
+        self.connected = True
+        return version
+
+    def _request(self, method: str, path: str, body: dict | None = None, timeout: float | None = None,
+                 authenticated: bool = True):
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Accept": "application/json"}
         if data is not None:
             headers["Content-Type"] = "application/json"
-        if self.token:
+        if authenticated and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        req = urllib.request.Request(self.base_url + path, data=data, headers=headers, method=method)
+        req = urllib.request.Request(self.api_url + path, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as response:
+            with self._opener.open(req, timeout=timeout or self.timeout) as response:
                 raw = response.read()
-                return response.status, json.loads(raw) if raw else {}
+                result = json.loads(raw) if raw else {}
+                self.connected = True
+                return response.status, result
         except urllib.error.HTTPError as error:
+            self.connected = True
             raw = error.read()
             try:
                 detail = json.loads(raw) if raw else {}
             except ValueError:
                 detail = {}
             raise ApiError(error.code, detail) from error
+        except OSError:
+            self.connected = False
+            raise
 
     def login(self, password: str, collector_id: str) -> str:
+        self.check_api_version()
         _, result = self._request("POST", "/auth/sessions", {
             "password": password,
             "client_type": "windows_agent",
