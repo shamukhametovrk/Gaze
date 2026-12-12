@@ -3,12 +3,13 @@
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
-from typing import AsyncIterator
+from typing import AsyncIterator, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import get_settings
@@ -28,6 +29,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     yield
 
 
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    api_version: Literal[1]
+
+
 app = FastAPI(
     title="Gaze API",
     version="0.5.0",
@@ -39,9 +45,14 @@ app = FastAPI(
 )
 
 
-@app.get("/api/v1/health", tags=["Сервис"], summary="Проверить доступность API")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+@app.get(
+    "/api/v1/health",
+    tags=["Сервис"],
+    summary="Проверить доступность API",
+    response_model=HealthResponse,
+)
+async def health() -> HealthResponse:
+    return HealthResponse(status="ok", api_version=1)
 
 
 @app.exception_handler(Exception)

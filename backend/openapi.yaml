@@ -26,7 +26,7 @@ paths:
       security: []
       responses:
         '200':
-          description: Целевой ответ: сервис доступен; api_version ожидает реализации в backend.
+          description: Сервис доступен; api_version обозначает версию контракта API, а не выпуска Gaze.
           content:
             application/json:
               schema:
