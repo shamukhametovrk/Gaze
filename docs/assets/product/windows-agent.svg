@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="43" y1="15" x2="1156" y2="515" gradientUnits="userSpaceOnUse"><stop stop-color="#E9EFFF"/><stop offset="1" stop-color="#DFF1EB"/></linearGradient>
+    <linearGradient id="brand" x1="353" y1="120" x2="833" y2="370" gradientUnits="userSpaceOnUse"><stop stop-color="#7B8CF6"/><stop offset="1" stop-color="#59C5A3"/></linearGradient>
+    <filter id="shadow" x="307" y="34" width="586" height="462" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="14"/></filter>
+  </defs>
+  <rect width="1200" height="520" rx="28" fill="url(#bg)"/>
+  <circle cx="221" cy="137" r="58" fill="#FFFFFF" opacity=".3"/><circle cx="986" cy="389" r="88" fill="#FFFFFF" opacity=".32"/>
+  <path d="M139 414c70-74 128-90 180-58m567-231c65-33 127-30 177 15" stroke="#A8B6D7" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 9"/>
+  <rect x="339" y="50" width="522" height="423" rx="17" fill="#223048" opacity=".15" filter="url(#shadow)"/>
+  <rect x="330" y="37" width="540" height="426" rx="15" fill="#F6F7FA"/>
+  <path d="M345 37h510a15 15 0 0 1 15 15v55H330V52a15 15 0 0 1 15-15Z" fill="#282B38"/>
+  <circle cx="362" cy="57" r="6" fill="#5CC8A6"/><path d="M353 57c5-7 13-7 18 0-5 7-13 7-18 0Z" stroke="#E3FFF4" stroke-width="1.5"/><circle cx="362" cy="57" r="2" fill="#E3FFF4"/>
+  <text x="382" y="63" fill="#F2F1F6" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600">GAZE</text>
+  <rect x="803" y="47" width="24" height="22" rx="5" fill="#3C3E4C"/><path d="M810 57h10" stroke="#C5C6D1" stroke-width="1.5"/><rect x="834" y="47" width="24" height="22" rx="5" fill="#3C3E4C"/><path d="m842 54 8 8m0-8-8 8" stroke="#C5C6D1" stroke-width="1.5"/>
+  <rect x="330" y="106" width="540" height="2" fill="#CE4D72"/>
+  <circle cx="600" cy="171" r="38" fill="#ECF6F3"/><path d="M573 171c15-17 39-17 54 0-15 17-39 17-54 0Z" fill="url(#brand)"/><circle cx="600" cy="171" r="9" fill="#F6F7FA"/><circle cx="600" cy="171" r="4" fill="#303342"/>
+  <text x="600" y="231" text-anchor="middle" fill="#292B38" font-family="Segoe UI,Arial,sans-serif" font-size="23" font-weight="700">Активность</text>
+  <rect x="365" y="250" width="470" height="112" rx="12" fill="#FFFFFF" stroke="#E3E5EB"/>
+  <rect x="385" y="269" width="44" height="44" rx="11" fill="#E8F4F1"/><path d="M397 291h5l4-9 5 17 4-8h5" stroke="#48A98E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="445" y="284" fill="#737584" font-family="Segoe UI,Arial,sans-serif" font-size="12">ПОДКЛЮЧЕНО К СЕРВЕРУ</text><text x="445" y="305" fill="#252735" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600">gaze.example.org</text>
+  <circle cx="402" cy="338" r="5" fill="#53BFA0"/><text x="416" y="342" fill="#3D856F" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">Сбор активен</text>
+  <rect x="365" y="373" width="470" height="43" rx="8" fill="url(#brand)"/><path d="M402 387v14m-7-7h14" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/><text x="600" y="399" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600">Приостановить сбор</text>
+  <text x="365" y="442" fill="#868896" font-family="Segoe UI,Arial,sans-serif" font-size="11">Индикатор и управление доступны из области уведомлений</text>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <rect x="74" y="83" width="202" height="107" rx="15" fill="#FFFFFF" opacity=".89"/><rect x="91" y="100" width="30" height="30" rx="9" fill="#EFF3FF"/><path d="M100 115h12m-6-6v12" stroke="#7182E8" stroke-width="2" stroke-linecap="round"/><text x="132" y="113" fill="#373A49" font-size="13" font-weight="600">Разрешение</text><text x="91" y="153" fill="#777A89" font-size="12">Сбор можно выключить</text><text x="91" y="171" fill="#777A89" font-size="12">в любой момент</text>
+    <rect x="921" y="116" width="204" height="107" rx="15" fill="#FFFFFF" opacity=".9"/><rect x="938" y="133" width="30" height="30" rx="9" fill="#E8F6F0"/><path d="M946 148h14m-7-7v14" stroke="#43A987" stroke-width="2" stroke-linecap="round"/><text x="979" y="146" fill="#373A49" font-size="13" font-weight="600">Только имя</text><text x="938" y="186" fill="#777A89" font-size="12">Записывается активное</text><text x="938" y="204" fill="#777A89" font-size="12">приложение и длительность</text>
+    <rect x="94" y="318" width="200" height="107" rx="15" fill="#FFFFFF" opacity=".89"/><rect x="111" y="335" width="30" height="30" rx="9" fill="#FFF2E8"/><path d="M117 353h4l3-7 4 12 3-6h4" stroke="#D9965D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="152" y="348" fill="#373A49" font-size="13" font-weight="600">Нет сети?</text><text x="111" y="388" fill="#777A89" font-size="12">События ждут отправки</text><text x="111" y="406" fill="#777A89" font-size="12">в локальной очереди</text>
+    <rect x="905" y="305" width="216" height="107" rx="15" fill="#FFFFFF" opacity=".89"/><rect x="922" y="322" width="30" height="30" rx="9" fill="#F1EEFA"/><path d="M937 328v10l6 4" stroke="#8274C4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="963" y="335" fill="#373A49" font-size="13" font-weight="600">Очередь</text><text x="922" y="375" fill="#777A89" font-size="12">После соединения данные</text><text x="922" y="393" fill="#777A89" font-size="12">отправятся автоматически</text>
+  </g>
+  <g fill="#9DA9C8"><circle cx="310" cy="121" r="4"/><circle cx="889" cy="168" r="4"/><circle cx="319" cy="365" r="4"/><circle cx="882" cy="356" r="4"/></g>
+</svg>

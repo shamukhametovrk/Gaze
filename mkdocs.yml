@@ -1,9 +1,17 @@
 site_name: Gaze
+site_url: https://shamukhametovrk.github.io/Gaze/
+site_description: Личная история активности на вашем сервере. Установка Gaze, подключение Windows и разбор дня.
+repo_url: https://github.com/shamukhametovrk/Gaze
+repo_name: Gaze
 docs_dir: docs
 site_dir: site
 
 theme:
   name: material
+  language: ru
+  logo: images/gaze-eye.svg
+  favicon: images/gaze-eye.svg
+  font: false
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
@@ -16,7 +24,11 @@ theme:
         icon: material/weather-sunny
         name: Переключить на светлую тему
   features:
-    - navigation.expand
+    - navigation.tabs
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - content.code.copy
 
 plugins:
   - search
@@ -53,20 +65,27 @@ watch:
   - backend
 
 nav:
-  - Главная: index.md
-  - Описание продукта: product/description.md
-  - План Windows-агента: product/windows_agent.md
-  - Спецификация системы:
-      - Use Cases:
-          - Сервер Gaze: requirements/use_cases/server.md
-          - Клиенты: requirements/use_cases/clients.md
-          - Windows-агент: requirements/use_cases/windows_agent.md
-          - Учётная запись и сессии: requirements/use_cases/account.md
-          - История активности: requirements/use_cases/history.md
-      - SRS: requirements/srs.md
-  - Архитектура:
-      - '[C4] Контекст': architecture/c4_context.md
-      - '[C4] Контейнеры': architecture/c4_containers.md
-      - '[ER] Хранилище авторизации': architecture/er_auth_storage.md
-      - '[ER] Хранилище активности': architecture/er_activity_storage.md
-      - '[OpenAPI] Backend': architecture/backend_api.md
+  - О Gaze: index.md
+  - Установка:
+      - Сервер Linux: guide/server.md
+      - Веб-интерфейс: guide/web.md
+      - Агент Windows: guide/windows.md
+  - Руководство пользователя: guide/usage.md
+  - Разработчикам:
+      - Проект:
+          - Описание продукта: product/description.md
+          - План Windows-агента: product/windows_agent.md
+      - Требования:
+          - Use Cases:
+              - Сервер Gaze: requirements/use_cases/server.md
+              - Клиенты: requirements/use_cases/clients.md
+              - Windows-агент: requirements/use_cases/windows_agent.md
+              - Учётная запись и сессии: requirements/use_cases/account.md
+              - История активности: requirements/use_cases/history.md
+          - SRS: requirements/srs.md
+      - Архитектура:
+          - Контекст: architecture/c4_context.md
+          - Контейнеры: architecture/c4_containers.md
+          - Хранилище авторизации: architecture/er_auth_storage.md
+          - Хранилище активности: architecture/er_activity_storage.md
+          - API сервера: architecture/backend_api.md

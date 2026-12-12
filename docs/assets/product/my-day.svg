@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="590" viewBox="0 0 1200 590" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="40" y1="20" x2="1114" y2="580" gradientUnits="userSpaceOnUse"><stop stop-color="#F3F4FF"/><stop offset="1" stop-color="#E3F3EE"/></linearGradient>
+    <linearGradient id="accent" x1="390" y1="0" x2="914" y2="0" gradientUnits="userSpaceOnUse"><stop stop-color="#7D86F7"/><stop offset="1" stop-color="#57C5A5"/></linearGradient>
+    <filter id="shadow" x="49" y="33" width="1102" height="544" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="12"/></filter>
+  </defs>
+  <rect width="1200" height="590" rx="28" fill="url(#bg)"/>
+  <rect x="79" y="68" width="1042" height="478" rx="24" fill="#27324B" opacity=".15" filter="url(#shadow)"/>
+  <rect x="67" y="47" width="1066" height="494" rx="22" fill="#171923"/>
+  <path d="M67 69a22 22 0 0 1 22-22h1022a22 22 0 0 1 22 22v50H67V69Z" fill="#202331"/>
+  <circle cx="98" cy="83" r="7" fill="#F17182"/><circle cx="121" cy="83" r="7" fill="#F4C76A"/><circle cx="144" cy="83" r="7" fill="#63C9A6"/>
+  <path d="M190 82h22" stroke="#797D95" stroke-width="3" stroke-linecap="round"/><circle cx="250" cy="82" r="10" stroke="#8388A4" stroke-width="2"/><path d="m246 82 3 3 6-7" stroke="#83D8BA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="277" y="88" fill="#D9D9E5" font-family="Segoe UI,Arial,sans-serif" font-size="14" font-weight="600">Gaze  /  Мой день</text>
+  <text x="100" y="157" fill="#FAF7F1" font-family="Segoe UI,Arial,sans-serif" font-size="27" font-weight="700">Мой день</text>
+  <rect x="773" y="132" width="100" height="34" rx="8" fill="#292B3A"/><text x="791" y="154" fill="#E7E5ED" font-family="Segoe UI,Arial,sans-serif" font-size="13">←  11 дек.</text>
+  <rect x="880" y="132" width="100" height="34" rx="8" fill="#292B3A"/><text x="898" y="154" fill="#E7E5ED" font-family="Segoe UI,Arial,sans-serif" font-size="13">12 дек.  →</text>
+  <rect x="988" y="132" width="111" height="34" rx="8" fill="#3A3C50"/><text x="1017" y="154" fill="#F7F4EE" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600">Сегодня</text>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <rect x="100" y="185" width="235" height="74" rx="11" fill="#232532"/><text x="118" y="211" fill="#AAAABA" font-size="12">АКТИВНОЕ ВРЕМЯ</text><text x="118" y="243" fill="#FF8297" font-size="25" font-family="Consolas,monospace" font-weight="700">06:42:18</text>
+    <rect x="345" y="185" width="235" height="74" rx="11" fill="#232532"/><text x="363" y="211" fill="#AAAABA" font-size="12">ПЕРВОЕ СОБЫТИЕ</text><text x="363" y="243" fill="#F3F0EA" font-size="25" font-family="Consolas,monospace" font-weight="700">08:41:06</text>
+    <rect x="590" y="185" width="235" height="74" rx="11" fill="#232532"/><text x="608" y="211" fill="#AAAABA" font-size="12">ПОСЛЕДНЕЕ СОБЫТИЕ</text><text x="608" y="243" fill="#F3F0EA" font-size="25" font-family="Consolas,monospace" font-weight="700">17:36:51</text>
+    <rect x="835" y="185" width="264" height="74" rx="11" fill="#232532"/><text x="853" y="211" fill="#AAAABA" font-size="12">ДЛИННЫЙ ОТРЕЗОК БЕЗ ПЕРЕРЫВА</text><text x="853" y="243" fill="#F3F0EA" font-size="25" font-family="Consolas,monospace" font-weight="700">02:14:32</text>
+  </g>
+  <text x="101" y="299" fill="#E9E6EF" font-family="Segoe UI,Arial,sans-serif" font-size="15" font-weight="600">Время на шкале дня</text>
+  <rect x="100" y="313" width="999" height="11" rx="5.5" fill="#101119"/>
+  <rect x="145" y="316" width="74" height="5" rx="2.5" fill="#8D8CF4"/><rect x="251" y="316" width="45" height="5" rx="2.5" fill="#58C9A6"/><rect x="384" y="316" width="160" height="5" rx="2.5" fill="#F09571"/><rect x="567" y="316" width="80" height="5" rx="2.5" fill="#8D8CF4"/><rect x="710" y="316" width="129" height="5" rx="2.5" fill="#58C9A6"/><rect x="900" y="316" width="148" height="5" rx="2.5" fill="#F09571"/>
+  <rect x="412" y="309" width="241" height="19" rx="8" stroke="#FF657F" stroke-width="2"/>
+  <text x="104" y="354" fill="#999AAC" font-family="Consolas,monospace" font-size="11">08:00</text><text x="351" y="354" fill="#999AAC" font-family="Consolas,monospace" font-size="11">10:00</text><text x="600" y="354" fill="#999AAC" font-family="Consolas,monospace" font-size="11">12:00</text><text x="848" y="354" fill="#999AAC" font-family="Consolas,monospace" font-size="11">14:00</text><text x="1040" y="354" fill="#999AAC" font-family="Consolas,monospace" font-size="11">16:00</text>
+  <rect x="100" y="369" width="999" height="105" rx="9" fill="#20212E"/>
+  <text x="117" y="397" fill="#E7E4EC" font-family="Segoe UI,Arial,sans-serif" font-size="13" font-weight="600">Windows</text>
+  <text x="117" y="427" fill="#A9A9BB" font-family="Segoe UI,Arial,sans-serif" font-size="12">Приложения</text>
+  <text x="117" y="454" fill="#A9A9BB" font-family="Segoe UI,Arial,sans-serif" font-size="12">Распределение</text>
+  <rect x="253" y="380" width="827" height="28" rx="4" fill="#191A24"/><rect x="285" y="384" width="112" height="20" rx="4" fill="#6869B7"/><text x="296" y="398" fill="#F2F1FA" font-family="Segoe UI,Arial,sans-serif" font-size="11">Code.exe</text><rect x="439" y="384" width="189" height="20" rx="4" fill="#328F83"/><text x="450" y="398" fill="#EFFCF8" font-family="Segoe UI,Arial,sans-serif" font-size="11">Figma.exe</text><rect x="670" y="384" width="113" height="20" rx="4" fill="#AA7157"/><text x="681" y="398" fill="#FFF4EF" font-family="Segoe UI,Arial,sans-serif" font-size="11">Code.exe</text><rect x="825" y="384" width="177" height="20" rx="4" fill="#328F83"/><text x="836" y="398" fill="#EFFCF8" font-family="Segoe UI,Arial,sans-serif" font-size="11">Figma.exe</text>
+  <path d="M254 428h824M254 455h824" stroke="#353645"/>
+  <text x="100" y="509" fill="#777A91" font-family="Segoe UI,Arial,sans-serif" font-size="12">Наведите на интервал или выберите его, чтобы увидеть подробности</text>
+  <rect x="866" y="490" width="99" height="31" rx="7" fill="#292A38"/><text x="888" y="510" fill="#E6E3EC" font-family="Segoe UI,Arial,sans-serif" font-size="12">−  Масштаб</text><rect x="974" y="490" width="124" height="31" rx="7" fill="#3B3D51"/><text x="993" y="510" fill="#E6E3EC" font-family="Segoe UI,Arial,sans-serif" font-size="12">Весь день</text>
+</svg>
