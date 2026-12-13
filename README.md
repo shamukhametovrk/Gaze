@@ -1,29 +1,31 @@
-# Gaze
+<p align="center">
+  <img src="docs/images/gaze-eye.svg" width="128" alt="Логотип Gaze">
+  <br>
+  <strong>Gaze</strong>
+  <br>
+  Self-hosted сервис отслеживания цифровой активности.
+</p>
 
-Gaze показывает, сколько времени вы провели в каждом приложении Windows. История хранится на вашем сервере.
+<p align="center">
+  <a href="https://shamukhametovrk.github.io/Gaze/">Начните пользоваться</a>
+</p>
 
-## 1. Установите сервер
+---
+<br>
 
-Подключитесь по SSH к серверу Linux с Docker и Docker Compose. Выполните команду с правами администратора.
+![Иллюстрация: клиенты-сборщики отправляют активность на личный сервер, Web показывает историю](docs/images/gaze-personal-server.svg)
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/shamukhametovrk/Gaze/main/deploy/install.sh | sudo bash
-```
+## На что ушёл день?
 
-Выберите порт и задайте пароль. [Настройте домен и HTTPS](https://shamukhametovrk.github.io/Gaze/guide/server/). Веб-интерфейс уже входит в установку.
+Посмотрите, как менялась ваша активность в течение дня.
 
-## 2. Подключите Windows
+![Раздел «Мой день» со шкалой активности и распределением времени по приложениям](docs/assets/product/my-day.png)
 
-[Скачать Gaze для Windows x64](https://github.com/shamukhametovrk/Gaze/releases/download/agent-v0.5.0/Gaze-Setup-0.5.0-x64.exe) · [Как установить](https://shamukhametovrk.github.io/Gaze/guide/windows/)
+---
 
-Откройте Gaze после установки. Нажмите **Разрешить**, чтобы записывать названия приложений и время работы. Введите адрес сайта (например, `https://gaze.example.org`) и пароль.
+<p align="center">
+  <a href="https://shamukhametovrk.github.io/Gaze/">Руководство</a> ·
+  <a href="https://github.com/shamukhametovrk/Gaze/releases">Релизы</a> ·
+  <a href="https://github.com/shamukhametovrk/Gaze/issues">Обратная связь</a>
+</p>
 
-![Окно Gaze после подключения к серверу](docs/assets/product/windows-agent.png)
-
-## 3. Посмотрите свой день
-
-Переключитесь между двумя приложениями. [Войдите на свой сайт](https://shamukhametovrk.github.io/Gaze/guide/web/) и откройте **Мой день**. После отправки данных обновите страницу. Выберите отрезок на шкале, чтобы увидеть его длительность.
-
-![Шкала дня и время работы в приложениях](docs/assets/product/my-day.png)
-
-[Как читать шкалу и сравнивать приложения →](https://shamukhametovrk.github.io/Gaze/guide/usage/) · [Документация](https://shamukhametovrk.github.io/Gaze/)
