@@ -36,7 +36,7 @@ class HealthResponse(BaseModel):
 
 app = FastAPI(
     title="Gaze API",
-    version="0.6.0",
+    version="0.6.1",
     description="API for authentication, sessions, and activity intervals.",
     openapi_url="/api/v1/openapi.json",
     docs_url="/api/v1/docs",
