@@ -6,6 +6,9 @@ import hmac
 import os
 import secrets
 import sqlite3
+import threading
+from concurrent.futures import Future
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -71,6 +74,11 @@ def sqlite_path(database_url: str | None) -> str:
 class AuthStore:
     def __init__(self, database_url: str | None = None):
         self.path = sqlite_path(database_url)
+        # SQLite allows one writer. Queue simultaneous renewals in this worker
+        # rather than making every connection compete in SQLite's busy handler.
+        self._renewal_lock = threading.Lock()
+        self._pending_lock = threading.Lock()
+        self._pending: list[tuple[str, str, Future]] = []
         if self.path != ":memory:":
             Path(self.path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
 
@@ -124,13 +132,46 @@ class AuthStore:
                        (session_id, token_hash, client_type, collector_id, now, now, expires))
 
     def authenticate(self, token: str, now: str) -> dict[str, Any] | None:
-        with self.connect() as db:
-            row = db.execute("SELECT * FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
-                             (hash_token(token), now)).fetchone()
-            if row is None:
-                return None
-            expires = iso_utc(datetime.fromisoformat(now.replace("Z", "+00:00")) + timedelta(days=SESSION_DAYS))
-            db.execute("UPDATE auth_sessions SET last_used_at=?,expires_at=? WHERE session_id=?", (now, expires, row["session_id"]))
-            result = dict(row)
-            result["last_used_at"], result["expires_at"] = now, expires
-            return result
+        # Group requests already waiting for SQLite into one durable commit.
+        # There is no timer, and no caller sees a result before commit succeeds.
+        result = Future()
+        with self._pending_lock:
+            self._pending.append((hash_token(token), now, result))
+        with self._renewal_lock:
+            if not result.done():
+                with self._pending_lock:
+                    batch, self._pending = self._pending, []
+                try:
+                    with closing(self.connect()) as db, db:
+                        rows = [self._renew(db, digest, used) for digest, used, _ in batch]
+                except Exception as exc:
+                    for _, _, waiting in batch:
+                        waiting.set_exception(exc)
+                else:
+                    for (_, _, waiting), row in zip(batch, rows):
+                        waiting.set_result(row)
+        return result.result()
+
+    @staticmethod
+    def _renew(db: sqlite3.Connection, digest: str, now: str) -> dict[str, Any] | None:
+        row = db.execute(
+            "SELECT * FROM auth_sessions WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?",
+            (digest, now),
+        ).fetchone()
+        if row is None:
+            return None
+        # Timestamps have one-second precision. Requests may acquire the
+        # lock out of order, so a late request must not shorten a session.
+        if row["last_used_at"] >= now:
+            return dict(row)
+        expires = iso_utc(datetime.fromisoformat(now.replace("Z", "+00:00")) + timedelta(days=SESSION_DAYS))
+        db.execute(
+            "UPDATE auth_sessions SET last_used_at=?,expires_at=? "
+            "WHERE session_id=? AND last_used_at<? AND revoked_at IS NULL",
+            (now, expires, row["session_id"], now),
+        )
+        renewed = db.execute(
+            "SELECT * FROM auth_sessions WHERE session_id=? AND revoked_at IS NULL AND expires_at>?",
+            (row["session_id"], now),
+        ).fetchone()
+        return dict(renewed) if renewed else None
