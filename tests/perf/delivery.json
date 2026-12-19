@@ -1,0 +1,808 @@
+{
+  "diag": {
+    "api": {
+      "age_at_read": {
+        "n": 299,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 5222.572,
+        "p95_ms": 6139.567999999999,
+        "max_ms": 6726.336
+      },
+      "collector_filter": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 70.44470000255387,
+        "p95_ms": 222.73939999286085,
+        "max_ms": 377.6992000057362
+      },
+      "day_all_pages": {
+        "n": 3,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 1316.4474999939557,
+        "p95_ms": 2381.6065000137314,
+        "max_ms": 2381.6065000137314
+      },
+      "post": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 113.07819999638014,
+        "p95_ms": 995.6074000219814,
+        "max_ms": 1651.7174000036903
+      },
+      "post_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 24.826999999999998,
+        "p95_ms": 936.042,
+        "max_ms": 1601.71
+      },
+      "post_insert": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 10.979,
+        "p95_ms": 15.1,
+        "max_ms": 39.608
+      },
+      "post_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 3.4269999999999996,
+        "p95_ms": 5.206,
+        "max_ms": 29.047
+      },
+      "post_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 42.6885,
+        "p95_ms": 946.763,
+        "max_ms": 1611.983
+      },
+      "submit_and_verify": {
+        "n": 299,
+        "errors": 1,
+        "messages": [
+          "ReadError('')"
+        ],
+        "p50_ms": 222.25489999982528,
+        "p95_ms": 1138.2427999924403,
+        "max_ms": 1724.9370999925304
+      },
+      "verify_auth": {
+        "n": 299,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 38.514,
+        "p95_ms": 237.771,
+        "max_ms": 1069.235
+      },
+      "verify_query": {
+        "n": 299,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 9.901,
+        "p95_ms": 14.089,
+        "max_ms": 27.328
+      },
+      "verify_total": {
+        "n": 299,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 51.669,
+        "p95_ms": 257.6,
+        "max_ms": 1082.199
+      },
+      "week_first_page": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 91.69454999209847,
+        "p95_ms": 236.56429999391548,
+        "max_ms": 394.9362999992445
+      }
+    },
+    "browser": [
+      {
+        "metric": "yesterday",
+        "unit": "ms",
+        "samples": [
+          1110.4,
+          1400.3,
+          1097.6,
+          1099.4,
+          1365
+        ],
+        "min": 1097.6,
+        "median": 1110.4,
+        "max": 1400.3
+      },
+      {
+        "metric": "history",
+        "unit": "ms",
+        "samples": [
+          129.7,
+          111.2,
+          166.5,
+          134,
+          253.6
+        ],
+        "min": 111.2,
+        "median": 134,
+        "max": 253.6
+      },
+      {
+        "metric": "historyFromNavigation",
+        "unit": "ms",
+        "samples": [
+          214,
+          172.4,
+          282.5,
+          201.9,
+          318.8
+        ],
+        "min": 172.4,
+        "median": 214,
+        "max": 318.8
+      }
+    ]
+  },
+  "fixed1": {
+    "api": {
+      "age_at_read": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 5154.008,
+        "p95_ms": 5201.6140000000005,
+        "max_ms": 5224.429
+      },
+      "collector_filter": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 59.94650001230184,
+        "p95_ms": 103.82659998140298,
+        "max_ms": 190.74529997305945
+      },
+      "day_all_pages": {
+        "n": 3,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 1056.1417000135407,
+        "p95_ms": 1595.4751999815926,
+        "max_ms": 1595.4751999815926
+      },
+      "post": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 85.3606500022579,
+        "p95_ms": 133.59280000440776,
+        "max_ms": 160.42080000624992
+      },
+      "post_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 42.03,
+        "p95_ms": 81.018,
+        "max_ms": 99.315
+      },
+      "post_insert": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 13.036,
+        "p95_ms": 17.555,
+        "max_ms": 23.63
+      },
+      "post_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 3.9345,
+        "p95_ms": 5.795,
+        "max_ms": 9.408
+      },
+      "post_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 61.3925,
+        "p95_ms": 102.128,
+        "max_ms": 128.922
+      },
+      "submit_and_verify": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 152.90814999025315,
+        "p95_ms": 194.62870000279509,
+        "max_ms": 228.55679999338463
+      },
+      "verify_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 42.6385,
+        "p95_ms": 62.96,
+        "max_ms": 81.443
+      },
+      "verify_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 14.4115,
+        "p95_ms": 23.747,
+        "max_ms": 38.059
+      },
+      "verify_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 62.841,
+        "p95_ms": 88.541,
+        "max_ms": 116.841
+      },
+      "week_first_page": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 68.02839999727439,
+        "p95_ms": 103.35900000063702,
+        "max_ms": 207.1752000192646
+      }
+    },
+    "browser": [
+      {
+        "metric": "yesterday",
+        "unit": "ms",
+        "samples": [
+          939.4,
+          894.2,
+          1059.2,
+          960,
+          943.3
+        ],
+        "min": 894.2,
+        "median": 943.3,
+        "max": 1059.2
+      },
+      {
+        "metric": "history",
+        "unit": "ms",
+        "samples": [
+          112.3,
+          112.4,
+          132.7,
+          137.5,
+          96.3
+        ],
+        "min": 96.3,
+        "median": 112.4,
+        "max": 137.5
+      },
+      {
+        "metric": "historyFromNavigation",
+        "unit": "ms",
+        "samples": [
+          195.6,
+          162.1,
+          198,
+          208.1,
+          146.6
+        ],
+        "min": 146.6,
+        "median": 195.6,
+        "max": 208.1
+      }
+    ],
+    "qr001": [
+      "Formation to HTTP write: 4.047s",
+      "Formation to successful response: 4.062s",
+      "Formation to HTTP write: 2.016s",
+      "Formation to successful response: 2.031s",
+      "Formation to HTTP write: 0.016s",
+      "Formation to successful response: 0.031s",
+      "Formation to HTTP write: 4.046s",
+      "Formation to successful response: 4.062s",
+      "Formation to HTTP write: 4.031s",
+      "Formation to successful response: 4.047s",
+      "Formation to HTTP write: 1.031s",
+      "Formation to successful response: 1.047s",
+      "Formation to HTTP write: 0.031s",
+      "Formation to successful response: 0.047s",
+      "Formation to HTTP write: 4.046s",
+      "Formation to successful response: 4.062s",
+      "Formation to HTTP write: 3.046s",
+      "Formation to successful response: 3.062s",
+      "Formation to HTTP write: 2.031s",
+      "Formation to successful response: 2.047s",
+      "Formation to HTTP write: 0.031s",
+      "Formation to successful response: 0.047s",
+      "Formation to HTTP write: 4.031s",
+      "Formation to successful response: 4.047s",
+      "Formation to HTTP write: 4.031s",
+      "Formation to successful response: 4.047s",
+      "Formation to HTTP write: 3.031s",
+      "Formation to successful response: 3.047s",
+      "Formation to HTTP write: 0.031s",
+      "Formation to successful response: 0.047s",
+      "Formation to HTTP write: 0.015s",
+      "Formation to successful response: 0.062s",
+      "PASS: QR-001 for 16 observed intervals."
+    ]
+  },
+  "fixed2": {
+    "api": {
+      "age_at_read": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 5155.208500000001,
+        "p95_ms": 5937.095,
+        "max_ms": 6393.345
+      },
+      "collector_filter": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 61.81384999945294,
+        "p95_ms": 109.02010000427254,
+        "max_ms": 196.6559000138659
+      },
+      "day_all_pages": {
+        "n": 3,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 962.8987000032794,
+        "p95_ms": 1824.7022999858018,
+        "max_ms": 1824.7022999858018
+      },
+      "post": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 84.92960000876337,
+        "p95_ms": 422.67730002640747,
+        "max_ms": 855.9647999936715
+      },
+      "post_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 43.81,
+        "p95_ms": 386.942,
+        "max_ms": 809.108
+      },
+      "post_insert": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 12.536,
+        "p95_ms": 19.87,
+        "max_ms": 46.128
+      },
+      "post_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 3.772,
+        "p95_ms": 6.097,
+        "max_ms": 40.453
+      },
+      "post_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 63.065,
+        "p95_ms": 401.312,
+        "max_ms": 823.613
+      },
+      "submit_and_verify": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 150.60114998777863,
+        "p95_ms": 943.6200000054669,
+        "max_ms": 1400.3514999931213
+      },
+      "verify_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 42.479,
+        "p95_ms": 608.002,
+        "max_ms": 764.18
+      },
+      "verify_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 14.329,
+        "p95_ms": 29.203,
+        "max_ms": 51.389
+      },
+      "verify_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 65.906,
+        "p95_ms": 618.622,
+        "max_ms": 782.931
+      },
+      "week_first_page": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 65.86775000323541,
+        "p95_ms": 106.69570000027306,
+        "max_ms": 206.05129998875782
+      }
+    },
+    "browser": [
+      {
+        "metric": "yesterday",
+        "unit": "ms",
+        "samples": [
+          930.1,
+          947.4,
+          886.2,
+          903.1,
+          1039.7
+        ],
+        "min": 886.2,
+        "median": 930.1,
+        "max": 1039.7
+      },
+      {
+        "metric": "history",
+        "unit": "ms",
+        "samples": [
+          113.7,
+          96.9,
+          130.9,
+          95.2,
+          112.3
+        ],
+        "min": 95.2,
+        "median": 112.3,
+        "max": 130.9
+      },
+      {
+        "metric": "historyFromNavigation",
+        "unit": "ms",
+        "samples": [
+          195.2,
+          174.5,
+          180.9,
+          145.8,
+          162.4
+        ],
+        "min": 145.8,
+        "median": 174.5,
+        "max": 195.2
+      }
+    ]
+  },
+  "group1": {
+    "api": {
+      "age_at_read": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 5159.4574999999995,
+        "p95_ms": 5459.809,
+        "max_ms": 5756.3060000000005
+      },
+      "collector_filter": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 58.02919999405276,
+        "p95_ms": 86.61120000761002,
+        "max_ms": 179.28879999089986
+      },
+      "day_all_pages": {
+        "n": 3,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 1013.538500003051,
+        "p95_ms": 1624.5003000076395,
+        "max_ms": 1624.5003000076395
+      },
+      "post": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 97.27115000714548,
+        "p95_ms": 274.4747999822721,
+        "max_ms": 666.2576000089757
+      },
+      "post_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 16.252000000000002,
+        "p95_ms": 209.11,
+        "max_ms": 583.659
+      },
+      "post_insert": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 28.167,
+        "p95_ms": 47.86,
+        "max_ms": 108.098
+      },
+      "post_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 9.751,
+        "p95_ms": 20.268,
+        "max_ms": 64.44
+      },
+      "post_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 58.9785,
+        "p95_ms": 241.851,
+        "max_ms": 625.171
+      },
+      "submit_and_verify": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 160.12580000096932,
+        "p95_ms": 457.9531000053976,
+        "max_ms": 745.8312000089791
+      },
+      "verify_auth": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 12.4255,
+        "p95_ms": 122.047,
+        "max_ms": 237.267
+      },
+      "verify_query": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 13.059000000000001,
+        "p95_ms": 26.3,
+        "max_ms": 39.907
+      },
+      "verify_total": {
+        "n": 300,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 30.6595,
+        "p95_ms": 148.576,
+        "max_ms": 250.095
+      },
+      "week_first_page": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 68.60449998930562,
+        "p95_ms": 92.7330999984406,
+        "max_ms": 178.43600001651794
+      }
+    },
+    "browser": [
+      {
+        "metric": "yesterday",
+        "unit": "ms",
+        "samples": [
+          906.5,
+          1009.7,
+          917.8,
+          1068.6,
+          1130.4
+        ],
+        "min": 906.5,
+        "median": 1009.7,
+        "max": 1130.4
+      },
+      {
+        "metric": "history",
+        "unit": "ms",
+        "samples": [
+          128.5,
+          114.4,
+          129.4,
+          144,
+          129.7
+        ],
+        "min": 114.4,
+        "median": 129.4,
+        "max": 144
+      },
+      {
+        "metric": "historyFromNavigation",
+        "unit": "ms",
+        "samples": [
+          207.7,
+          162.6,
+          179.1,
+          200.8,
+          180.3
+        ],
+        "min": 162.6,
+        "median": 180.3,
+        "max": 207.7
+      }
+    ]
+  },
+  "native": {
+    "api": {
+      "age_at_read": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 5125.527,
+        "p95_ms": 5187.965,
+        "max_ms": 5225.804
+      },
+      "collector_filter": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 63.591949990950525,
+        "p95_ms": 119.62099999072962,
+        "max_ms": 202.30350000201724
+      },
+      "day_all_pages": {
+        "n": 3,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 1201.7906999972183,
+        "p95_ms": 1912.3105999897234,
+        "max_ms": 1912.3105999897234
+      },
+      "post": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 82.53550001245458,
+        "p95_ms": 110.2346999978181,
+        "max_ms": 179.58899997756816
+      },
+      "post_auth": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 15.5885,
+        "p95_ms": 21.936,
+        "max_ms": 30.668
+      },
+      "post_insert": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 24.805999999999997,
+        "p95_ms": 38.631,
+        "max_ms": 51.778
+      },
+      "post_query": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 8.865,
+        "p95_ms": 16.008,
+        "max_ms": 22.693
+      },
+      "post_total": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 51.769000000000005,
+        "p95_ms": 68.607,
+        "max_ms": 130.838
+      },
+      "submit_and_verify": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 125.12724999396596,
+        "p95_ms": 191.0865000099875,
+        "max_ms": 225.4368000139948
+      },
+      "verify_auth": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 2.1215,
+        "p95_ms": 11.311,
+        "max_ms": 74.751
+      },
+      "verify_query": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 12.082,
+        "p95_ms": 21.828,
+        "max_ms": 71.332
+      },
+      "verify_total": {
+        "n": 270,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 17.758499999999998,
+        "p95_ms": 45.725,
+        "max_ms": 115.459
+      },
+      "week_first_page": {
+        "n": 30,
+        "errors": 0,
+        "messages": [],
+        "p50_ms": 64.66880001244135,
+        "p95_ms": 120.10450000525452,
+        "max_ms": 209.70779997878708
+      }
+    },
+    "browser": [
+      {
+        "metric": "yesterday",
+        "unit": "ms",
+        "samples": [
+          958.3,
+          1049.7,
+          1065.3,
+          949.5,
+          959.3
+        ],
+        "min": 949.5,
+        "median": 959.3,
+        "max": 1065.3
+      },
+      {
+        "metric": "history",
+        "unit": "ms",
+        "samples": [
+          112,
+          95.3,
+          133.6,
+          112.8,
+          114.5
+        ],
+        "min": 95.3,
+        "median": 112.8,
+        "max": 133.6
+      },
+      {
+        "metric": "historyFromNavigation",
+        "unit": "ms",
+        "samples": [
+          194.7,
+          162.1,
+          185.1,
+          178.3,
+          180.5
+        ],
+        "min": 162.1,
+        "median": 180.5,
+        "max": 194.7
+      }
+    ],
+    "qr001": [
+      "target_changed: formation to HTTP write: 4.016s",
+      "Formation to successful response: 4.032s",
+      "periodic_flush: formation to HTTP write: 4.031s",
+      "Formation to successful response: 4.047s",
+      "periodic_flush: formation to HTTP write: 4.032s",
+      "Formation to successful response: 4.047s",
+      "PASS: QR-001 for 3 observed intervals."
+    ]
+  }
+}
