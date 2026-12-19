@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import uuid
 import threading
+import time
+from collections.abc import Callable
 from functools import wraps
 from datetime import datetime, timezone
 
@@ -144,6 +146,11 @@ class Collector:
         self.last_tick = self.clock.monotonic()
         self.last_wall = self.clock.now()
         self.running = False
+
+    def run(self, stopping: Callable[[], bool]) -> None:
+        while not stopping():
+            self.tick()
+            time.sleep(1)
 
     @synchronized
     def tick(self) -> None:

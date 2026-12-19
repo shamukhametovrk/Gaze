@@ -743,11 +743,8 @@ class GazeWindow:
                 "logout": self.logout, "quit": self.quit_app, "status": self.tray_status,
             }, self.language.get())
             self._sync_tray()
-        def loop():
-            while not self._closing:
-                self.collector.tick()
-                time.sleep(1)
-        self._agent_thread = threading.Thread(target=loop, daemon=True)
+        self._agent_thread = threading.Thread(
+            target=self.collector.run, args=(lambda: self._closing,), daemon=True)
         self._agent_thread.start()
         if self._background and self.config.get("consent") and self.api.token:
             self.root.withdraw()
