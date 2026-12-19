@@ -63,8 +63,10 @@ markdown_extensions:
 
 hooks:
   - hooks/openapi.py
+  - hooks/installer.py
 
 watch:
+  - windows_agent/version.py
   - backend
 
 nav:
