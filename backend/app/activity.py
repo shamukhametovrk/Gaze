@@ -14,6 +14,7 @@ from clickhouse_connect.driver.binding import DT64Param
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from .activity_models import (
     ActivityInterval,
@@ -55,6 +56,8 @@ def _client(settings: Any):
     if endpoint.scheme not in {"http", "https"} or not endpoint.hostname:
         raise ValueError("clickhouse_url must be an HTTP(S) URL")
     return clickhouse_connect.get_client(
+        # Each concurrent request must have independent ClickHouse session state.
+        autogenerate_session_id=False,
         host=endpoint.hostname,
         port=endpoint.port or (8443 if endpoint.scheme == "https" else 8123),
         interface=endpoint.scheme,
@@ -66,13 +69,24 @@ def _client(settings: Any):
     )
 
 
-async def init_activity_db(settings: Any) -> None:
-    """Create the activity table. The configured database must already exist."""
+def init_activity_db(settings: Any):
+    """Open one sessionless client per worker and index existing history once."""
     client = _client(settings)
     try:
         client.command(_CREATE_TABLE)
-    finally:
+        ddl = client.command("SHOW CREATE TABLE activity_intervals")
+        if "PROJECTION by_start" not in ddl:
+            # ReplacingMergeTree must rebuild projections when merging duplicates.
+            client.command("ALTER TABLE activity_intervals MODIFY SETTING "
+                           "deduplicate_merge_projection_mode = 'rebuild'")
+            client.command("ALTER TABLE activity_intervals ADD PROJECTION IF NOT EXISTS "
+                           "by_start (SELECT * ORDER BY (started_at, interval_id))")
+            # Existing parts remain readable while ClickHouse builds the index.
+            client.command("ALTER TABLE activity_intervals MATERIALIZE PROJECTION by_start")
+        return client
+    except Exception:
         client.close()
+        raise
 
 
 def _json_error(status: int, code: str, message: str, event_errors: list[dict] | None = None):
@@ -157,12 +171,9 @@ async def ingest_activity_intervals(
         record = item.model_dump()
         record["received_at"] = now
         rows.append([record[field] for field in _FIELDS])
-    client = _client(request.app.state.settings)
-    try:
-        # A successful response is sent only after ClickHouse acknowledges insertion.
-        client.insert("activity_intervals", rows, column_names=list(_FIELDS))
-    finally:
-        client.close()
+    # Wait for the acknowledgement without blocking unrelated HTTP requests.
+    await run_in_threadpool(request.app.state.activity_client.insert,
+                            "activity_intervals", rows, column_names=list(_FIELDS))
     return Response(status_code=204)
 
 
@@ -213,7 +224,10 @@ def list_activity_intervals(
     }
     fingerprint = hashlib.sha256(json.dumps(filters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     params: dict[str, Any] = {"from": DT64Param(from_), "to": DT64Param(to), "limit": limit + 1}
-    conditions = ["started_at < {to:DateTime64(6, 'UTC')}", "ended_at > {from:DateTime64(6, 'UTC')}"]
+    # Intervals last at most 60 s. Bound both ends of the projection scan,
+    # including intervals that overlap the lower edge of the requested range.
+    conditions = ["started_at > {from:DateTime64(6, 'UTC')} - INTERVAL 60 SECOND",
+                  "started_at < {to:DateTime64(6, 'UTC')}", "ended_at > {from:DateTime64(6, 'UTC')}"]
     for name in ("collector_id", "source", "target_type", "target_id", "end_reason"):
         value = filters[name]
         if value is not None:
@@ -224,23 +238,17 @@ def list_activity_intervals(
         conditions.append("(started_at, interval_id) > ({last_started:DateTime64(6, 'UTC')}, {last_id:UUID})")
         params["last_started"] = DT64Param(last_started)
         params["last_id"] = str(last_id)
-    selected = ", ".join(
-        name if name == "interval_id" else (
-            "max(received_at) AS last_received_at" if name == "received_at"
-            else f"argMax({name}, received_at) AS {name}"
-        )
-        for name in _FIELDS
-    )
+    # Resolve retries as complete rows before applying the page limit.
+    # This avoids a separate aggregate state for every field of every UUID.
+    selected = ", ".join(_FIELDS)
     sql = (
-        f"SELECT {selected} FROM (SELECT * FROM activity_intervals WHERE {' AND '.join(conditions)}) AS source_rows "
-        "GROUP BY interval_id ORDER BY started_at ASC, interval_id ASC LIMIT {limit:UInt32}"
+        f"SELECT {selected} FROM (SELECT {selected} FROM activity_intervals "
+        f"WHERE {' AND '.join(conditions)} "
+        "ORDER BY received_at DESC LIMIT 1 BY interval_id) AS latest "
+        "ORDER BY started_at ASC, interval_id ASC LIMIT {limit:UInt32}"
     )
-    client = _client(request.app.state.settings)
-    try:
-        result = client.query(sql, parameters=params)
-        rows = [dict(zip(_FIELDS, row)) for row in result.result_rows]
-    finally:
-        client.close()
+    result = request.app.state.activity_client.query(sql, parameters=params)
+    rows = [dict(zip(_FIELDS, row)) for row in result.result_rows]
     has_more = len(rows) > limit
     rows = rows[:limit]
     for row in rows:

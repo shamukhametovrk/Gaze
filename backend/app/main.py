@@ -25,8 +25,11 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     from .auth import init_auth_db
 
     init_auth_db(settings)
-    await init_activity_db(settings)
-    yield
+    application.state.activity_client = init_activity_db(settings)
+    try:
+        yield
+    finally:
+        application.state.activity_client.close()
 
 
 class HealthResponse(BaseModel):

@@ -41,7 +41,7 @@ class FakeClickHouse:
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client():
     app = FastAPI()
     app.state.settings = SimpleNamespace(
         clickhouse_url="http://localhost:8123", clickhouse_db="gaze",
@@ -50,7 +50,7 @@ def client(monkeypatch):
     app.include_router(activity.router)
     app.dependency_overrides[get_current_session] = lambda: {"collector_id": COLLECTOR, "client_type": "android"}
     fake = FakeClickHouse()
-    monkeypatch.setattr(activity, "_client", lambda _: fake)
+    app.state.activity_client = fake
     http = TestClient(app)
     http.headers.update({"Authorization": "Bearer test-token"})
     return http, fake
@@ -110,7 +110,7 @@ def test_batch_persists_normalized_events_and_returns_204(client):
     assert columns == list(activity._FIELDS)
     assert rows[0][6].utcoffset() == datetime.now(timezone.utc).utcoffset()
     assert rows[0][6].hour == 7  # converted from the +03:00 input
-    assert fake.closed
+    assert not fake.closed
 
 
 def test_list_uses_half_open_overlap_filters_and_keyset_cursor(client):
@@ -123,7 +123,8 @@ def test_list_uses_half_open_overlap_filters_and_keyset_cursor(client):
     assert response.json() == {"items": [], "next_cursor": None}
     sql, params = fake.query_args
     assert "started_at <" in sql and "ended_at >" in sql
-    assert "GROUP BY interval_id" in sql
+    assert "started_at > {from:DateTime64(6, 'UTC')} - INTERVAL 60 SECOND" in sql
+    assert "ORDER BY received_at DESC LIMIT 1 BY interval_id" in sql
     assert params["source"] == "android"
 
 
@@ -165,3 +166,39 @@ def test_datetime64_bindings_preserve_microseconds_across_pages(client):
     _, bound = bind_query(sql, params)
     assert bound["param_last_started"] == "2026-01-01 00:00:00.123456"
     assert bound["param_last_id"] == str(first_id)
+
+
+def test_projection_created_once_without_changing_deduplication(monkeypatch):
+    fake = FakeClickHouse()
+    commands = []
+
+    def command(sql):
+        commands.append(sql)
+        if sql.startswith("SHOW CREATE"):
+            return "PROJECTION by_start" if any("ADD PROJECTION" in c for c in commands) else ""
+
+    fake.command = command
+    monkeypatch.setattr(activity, "_client", lambda _: fake)
+    for _ in range(2):
+        assert activity.init_activity_db(None) is fake
+    assert sum("MATERIALIZE PROJECTION" in sql for sql in commands) == 1
+    assert any("ORDER BY (started_at, interval_id)" in sql for sql in commands)
+    assert any("deduplicate_merge_projection_mode = 'rebuild'" in sql for sql in commands)
+    assert "ORDER BY interval_id" in activity._CREATE_TABLE
+    assert not fake.closed
+
+
+def test_client_closed_on_failed_projection_setup(monkeypatch):
+    fake = FakeClickHouse()
+
+    def command(sql):
+        if sql.startswith("SHOW CREATE"):
+            return ""
+        if "ADD PROJECTION" in sql:
+            raise RuntimeError("DDL failure")
+
+    fake.command = command
+    monkeypatch.setattr(activity, "_client", lambda _: fake)
+    with pytest.raises(RuntimeError, match="DDL failure"):
+        activity.init_activity_db(None)
+    assert fake.closed

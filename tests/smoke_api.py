@@ -71,5 +71,16 @@ status, second = call("GET", "/activity-intervals?" + urlencode(
     {**filters, "cursor": first["next_cursor"]}), token=token)
 assert status == 200 and second["next_cursor"] is None
 assert [item["interval_id"] for item in second["items"]] == [precise_events[2]["interval_id"]]
+# The projection scan must retain a 60-second interval overlapping the
+# lower bound by a single microsecond, even across a midnight boundary.
+edge = {**event, "interval_id": str(uuid.uuid4()),
+        "started_at": "2026-01-02T23:59:00.000001Z",
+        "ended_at": "2026-01-03T00:00:00.000001Z"}
+assert call("POST", "/activity-intervals/batch", {"events": [edge, edge]}, token)[0] == 204
+edge_filter = {"from": "2026-01-03T00:00:00Z", "to": "2026-01-03T00:00:01Z",
+               "collector_id": collector_id, "limit": 1}
+status, page = call("GET", "/activity-intervals?" + urlencode(edge_filter), token=token)
+assert status == 200 and page["next_cursor"] is None
+assert [item["interval_id"] for item in page["items"]] == [edge["interval_id"]]
 assert call("DELETE", "/auth/sessions/current", token=token)[0] == 204
 print("API smoke test passed")
