@@ -28,7 +28,8 @@ class QueueStore:
         self._lock = threading.RLock()
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=DELETE")
-        self.db.execute(f"PRAGMA max_page_count={MAX_BYTES // PAGE_SIZE}")
+        self.page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
+        self.db.execute(f"PRAGMA max_page_count={MAX_BYTES // self.page_size}")
         self.db.execute("""CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
         self.db.execute("""CREATE TABLE IF NOT EXISTS events(
             seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -42,6 +43,10 @@ class QueueStore:
         self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('paused','0')")
         self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('dropped_count','0')")
         self.db.commit()
+        # A legacy database can already exceed the requested page limit.
+        # Compact it on open, then apply the limit again after shrinking.
+        self._trim()
+        self.db.execute(f"PRAGMA max_page_count={MAX_BYTES // self.page_size}")
 
     @property
     @synchronized
@@ -86,12 +91,21 @@ class QueueStore:
         return True
 
     def _trim(self) -> None:
-        # SQLite's page limit is a hard ceiling. Keep headroom for database metadata.
-        while self.path.exists() and self.path.stat().st_size > MAX_BYTES - PAGE_SIZE:
+        # Free pages remain in the file and SQLite reuses them on later writes.
+        # The page limit and the write retry loop enforce the cap without
+        # deleting rows merely because the file has reached that limit.
+        if self.bytes_on_disk <= MAX_BYTES:
+            return
+        # An older database may already exceed the limit. Reclaim its free
+        # pages first, then evict only if the compacted database is still big.
+        while True:
+            pages = self.db.execute("PRAGMA page_count").fetchone()[0]
+            free = self.db.execute("PRAGMA freelist_count").fetchone()[0]
+            if (pages - free) * self.page_size <= MAX_BYTES:
+                self.db.execute("VACUUM")
+                return
             if not self._drop_oldest():
-                break
-        if self.path.exists() and self.path.stat().st_size > MAX_BYTES - PAGE_SIZE:
-            self.db.execute("VACUUM")
+                return
 
     @synchronized
     def add(self, event: dict[str, Any]) -> None:
