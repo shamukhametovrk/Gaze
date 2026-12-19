@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlparse
 from uuid import UUID
 
+from clickhouse_connect.driver.binding import DT64Param
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -211,7 +212,7 @@ def list_activity_intervals(
         "source": source, "target_type": target_type, "target_id": target_id, "end_reason": end_reason,
     }
     fingerprint = hashlib.sha256(json.dumps(filters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-    params: dict[str, Any] = {"from": from_, "to": to, "limit": limit + 1}
+    params: dict[str, Any] = {"from": DT64Param(from_), "to": DT64Param(to), "limit": limit + 1}
     conditions = ["started_at < {to:DateTime64(6, 'UTC')}", "ended_at > {from:DateTime64(6, 'UTC')}"]
     for name in ("collector_id", "source", "target_type", "target_id", "end_reason"):
         value = filters[name]
@@ -221,7 +222,7 @@ def list_activity_intervals(
     if cursor:
         last_started, last_id = _cursor_decode(cursor, fingerprint)
         conditions.append("(started_at, interval_id) > ({last_started:DateTime64(6, 'UTC')}, {last_id:UUID})")
-        params["last_started"] = last_started
+        params["last_started"] = DT64Param(last_started)
         params["last_id"] = str(last_id)
     selected = ", ".join(
         name if name == "interval_id" else (

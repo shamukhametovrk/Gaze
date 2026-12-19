@@ -4,6 +4,7 @@ import json
 import os
 import urllib.request
 import uuid
+from urllib.parse import urlencode
 
 
 BASE = os.environ.get("GAZE_API_URL", "http://127.0.0.1:8000/api/v1")
@@ -47,5 +48,28 @@ status, page = call(
 )
 assert status == 200
 assert [item["interval_id"] for item in page["items"]].count(event["interval_id"]) == 1
+
+# Exercise DateTime64 boundaries and keyset pagination within the same second.
+precise_events = [
+    {**event, "interval_id": str(uuid.uuid4()),
+     "started_at": f"2026-01-01T07:00:20.{start}Z",
+     "ended_at": f"2026-01-01T07:00:20.{end}Z"}
+    for start, end in [
+        ("010000", "100001"),  # ends exactly at the lower bound
+        ("123456", "650000"),
+        ("223456", "660000"),
+        ("700002", "800000"),  # starts exactly at the upper bound
+    ]
+]
+assert call("POST", "/activity-intervals/batch", {"events": precise_events}, token)[0] == 204
+filters = {"from": "2026-01-01T07:00:20.100001Z", "to": "2026-01-01T07:00:20.700002Z",
+           "collector_id": collector_id, "limit": 1}
+status, first = call("GET", "/activity-intervals?" + urlencode(filters), token=token)
+assert status == 200 and first["next_cursor"]
+assert [item["interval_id"] for item in first["items"]] == [precise_events[1]["interval_id"]]
+status, second = call("GET", "/activity-intervals?" + urlencode(
+    {**filters, "cursor": first["next_cursor"]}), token=token)
+assert status == 200 and second["next_cursor"] is None
+assert [item["interval_id"] for item in second["items"]] == [precise_events[2]["interval_id"]]
 assert call("DELETE", "/auth/sessions/current", token=token)[0] == 204
 print("API smoke test passed")

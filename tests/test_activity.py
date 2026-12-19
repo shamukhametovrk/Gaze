@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from clickhouse_connect.driver.binding import bind_query
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -14,7 +15,8 @@ COLLECTOR = uuid4()
 
 
 class FakeResult:
-    result_rows = []
+    def __init__(self, rows):
+        self.result_rows = rows
 
 
 class FakeClickHouse:
@@ -22,6 +24,7 @@ class FakeClickHouse:
         self.inserted = []
         self.query_args = None
         self.closed = False
+        self.rows = []
 
     def command(self, _sql):
         pass
@@ -31,7 +34,7 @@ class FakeClickHouse:
 
     def query(self, sql, parameters):
         self.query_args = (sql, parameters)
-        return FakeResult()
+        return FakeResult(self.rows)
 
     def close(self):
         self.closed = True
@@ -130,3 +133,35 @@ def test_cursor_rejects_tampering_or_changed_filters(client):
         "from": "2026-01-01T00:00:00Z", "to": "2026-01-02T00:00:00Z", "cursor": "bad",
     })
     assert response.status_code == 400
+
+
+def test_datetime64_bindings_preserve_microseconds_across_pages(client):
+    http, fake = client
+    started = datetime(2026, 1, 1, 0, 0, 0, 123456, tzinfo=timezone.utc)
+    ended = started.replace(microsecond=654321)
+    first_id, second_id = UUID(int=1), UUID(int=2)
+    def row(interval_id):
+        return (interval_id, COLLECTOR, "android", "application", "com.example.app",
+                "android_app_foreground", started, ended, "periodic_flush", ended)
+
+    fake.rows = [row(first_id), row(second_id)]
+    filters = {"from": "2026-01-01T00:00:00.100001Z",
+               "to": "2026-01-01T00:00:00.700002Z", "limit": 1}
+    response = http.get("/activity-intervals", params=filters)
+    assert response.status_code == 200
+    page = response.json()
+    assert page["items"][0]["interval_id"] == str(first_id)
+    assert page["next_cursor"]
+    _, bound = bind_query(*fake.query_args)
+    assert bound["param_from"] == "2026-01-01 00:00:00.100001"
+    assert bound["param_to"] == "2026-01-01 00:00:00.700002"
+
+    fake.rows = [row(second_id)]
+    response = http.get("/activity-intervals", params={**filters, "cursor": page["next_cursor"]})
+    assert response.status_code == 200
+    assert response.json()["items"][0]["interval_id"] == str(second_id)
+    assert response.json()["next_cursor"] is None
+    sql, params = fake.query_args
+    _, bound = bind_query(sql, params)
+    assert bound["param_last_started"] == "2026-01-01 00:00:00.123456"
+    assert bound["param_last_id"] == str(first_id)
