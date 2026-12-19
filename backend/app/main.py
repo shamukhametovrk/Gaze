@@ -45,6 +45,18 @@ app = FastAPI(
 )
 
 
+MAINTENANCE_FILE = Path("/data/.maintenance")
+
+
+@app.middleware("http")
+async def maintenance_gate(request: Request, call_next):
+    # Even reads can renew sessions. Only public health and static web files
+    # are needed for the deployment check.
+    if request.url.path.startswith("/api/") and request.url.path != "/api/v1/health" and MAINTENANCE_FILE.exists():
+        return JSONResponse(status_code=503, content={"code": "maintenance", "message": "Service is under maintenance"})
+    return await call_next(request)
+
+
 @app.get(
     "/api/v1/health",
     tags=["Сервис"],

@@ -5,7 +5,8 @@ from __future__ import annotations
 import sqlite3
 import subprocess
 import zipfile
-from contextlib import closing
+from contextlib import closing, nullcontext
+from types import SimpleNamespace
 
 import pytest
 
@@ -98,6 +99,8 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
         "GAZE_AUTH_STORAGE": str(data / "auth"),
         "GAZE_CLICKHOUSE_STORAGE": str(data / "clickhouse"),
         "CLICKHOUSE_PASSWORD": "current-internal-password",
+        "GAZE_API_IMAGE": "local-api", "CLICKHOUSE_IMAGE": "local-clickhouse",
+        "GAZE_VERSION": "0.5.0", "GAZE_SCHEMA_VERSION": "1",
     }
     saved_config = []
     monkeypatch.setattr(backup_cli.gaze, "config", lambda: dict(current))
@@ -123,7 +126,9 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
     metadata = {
         "gaze_version": "0.4.0", "sqlite_schema_version": 1,
         "clickhouse_schema_version": 1,
-        "config": {"API_PORT": "9999", "CLICKHOUSE_PASSWORD": "old-password", "COOKIE_SECURE": "true"},
+        "config": {"API_PORT": "9999", "CLICKHOUSE_PASSWORD": "old-password", "COOKIE_SECURE": "true",
+                   "GAZE_API_IMAGE": "old-api", "CLICKHOUSE_IMAGE": "old-clickhouse",
+                   "GAZE_VERSION": "0.4.0", "GAZE_SCHEMA_VERSION": "0"},
     }
     source = create_backup(tmp_path / "source.gazebak", "correct horse battery",
                            snapshot=snapshot, metadata=metadata)
@@ -133,9 +138,62 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
     assert saved_config[0]["API_PORT"] == "18080"
     assert saved_config[0]["CLICKHOUSE_PASSWORD"] == "current-internal-password"
     assert saved_config[0]["COOKIE_SECURE"] == "true"
+    for key in ("GAZE_API_IMAGE", "CLICKHOUSE_IMAGE", "GAZE_VERSION", "GAZE_SCHEMA_VERSION"):
+        assert saved_config[0][key] == current[key]
     assert queries[0] == "DROP DATABASE IF EXISTS gaze"
     assert queries[1].startswith("RESTORE DATABASE gaze FROM Disk(")
     backup_cli.restore_data_from_backup(source, "correct horse battery", safety_backup=False,
                                         invalidate_sessions=False)
     with closing(sqlite3.connect(data / "auth" / "gaze.sqlite3")) as db:
         assert db.execute("SELECT revoked_at FROM auth_sessions").fetchone()[0] is None
+
+
+@pytest.mark.parametrize("fail_health", [0, 1, 2])
+def test_restore_holds_maintenance_through_snapshot_health_and_rollback(monkeypatch, tmp_path, fail_health):
+    data = _environment(monkeypatch, tmp_path)
+    marker = data / "auth" / ".maintenance"
+    marker.parent.mkdir()
+    calls = []
+
+    def compose(*args, **kwargs):
+        assert marker.exists()
+        calls.append(("compose", args))
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def snapshot(*args, **kwargs):
+        assert marker.exists()
+        calls.append(("snapshot",))
+        return data / "safety.gazebak"
+
+    def restore_data(path, password, **kwargs):
+        assert marker.exists()
+        calls.append(("restore", path, kwargs))
+
+    def health(*args, **kwargs):
+        assert marker.exists()
+        calls.append(("health",))
+        failed = sum(call[0] == "health" for call in calls) <= fail_health
+        return (not failed, "test failure" if failed else "")
+
+    metadata = {"sqlite_schema_version": 1, "clickhouse_schema_version": 1}
+    monkeypatch.setattr(backup_cli, "inspect_backup", lambda *a: nullcontext(SimpleNamespace(metadata=metadata)))
+    monkeypatch.setattr(backup_cli.getpass, "getpass", lambda *_: "correct horse battery")
+    monkeypatch.setattr("builtins.input", lambda *_: "RESTORE")
+    monkeypatch.setattr(backup_cli, "_services", lambda: {"api", "clickhouse"})
+    monkeypatch.setattr(backup_cli.gaze, "compose", compose)
+    monkeypatch.setattr(backup_cli, "_compose", compose)
+    monkeypatch.setattr(backup_cli, "create_managed_backup", snapshot)
+    monkeypatch.setattr(backup_cli, "restore_data_from_backup", restore_data)
+    monkeypatch.setattr(backup_cli.gaze, "health", health)
+    if fail_health:
+        with pytest.raises(backup_cli.BackupError, match="health checks"):
+            backup_cli.restore([str(tmp_path / "source.gazebak")])
+        restores = [call for call in calls if call[0] == "restore"]
+        assert restores[1][1] == data / "safety.gazebak"
+        assert restores[1][2]["invalidate_sessions"] is False
+        assert sum(call[0] == "health" for call in calls) == 2
+    else:
+        backup_cli.restore([str(tmp_path / "source.gazebak")])
+        assert sum(call[0] == "health" for call in calls) == 1
+    assert calls[0] == ("compose", ("stop", "-t", "30", "api"))
+    assert marker.exists() == (fail_health == 2)

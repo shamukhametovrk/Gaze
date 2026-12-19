@@ -143,40 +143,40 @@ def update(args: list[str]) -> None:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = lifecycle.DATA / "backups" / f"pre-update-{stamp}.gzbk"
     sys.path.insert(0, str(lifecycle.ROOT))
-    try:
-        from deploy.backup_cli import create_managed_backup
-        create_managed_backup(backup_path, password)
-    except Exception as exc:
-        shutil.rmtree(bundle_work, ignore_errors=True)
-        lifecycle.fail(f"Could not create and verify the pre-update backup; installation was not changed: {exc}")
+    with lifecycle.maintenance(was_running) as marker:
+        try:
+            from deploy.backup_cli import create_managed_backup
+            create_managed_backup(backup_path, password)
+        except Exception as exc:
+            shutil.rmtree(bundle_work, ignore_errors=True)
+            if was_running:
+                lifecycle.compose("up", "-d", "api")
+            marker.unlink()
+            lifecycle.fail(f"Could not create and verify the pre-update backup; installation was not changed: {exc}")
 
-    changed = {key: values.get(key) for key in ("GAZE_API_IMAGE", "CLICKHOUSE_IMAGE", "GAZE_VERSION")}
-    values["GAZE_API_IMAGE"] = selection.images["api"]
-    values["CLICKHOUSE_IMAGE"] = selection.images["clickhouse"]
-    values["GAZE_VERSION"] = selection.version
-    mutation_started = False
-    candidate_started = False
-    try:
-        mutation_started = True
-        activate_management_bundle(bundle_work, lifecycle.ROOT)
-        lifecycle.save_config(values)
-        candidate_started = True
-        deployed = lifecycle.compose("up", "-d", "--no-build", "--force-recreate", check=False)
-        if deployed.returncode:
-            raise RuntimeError((deployed.stderr or deployed.stdout).strip() or "Compose deployment failed")
-        ok, reason = lifecycle.health(lifecycle.port())
-        if not ok:
-            raise RuntimeError(reason)
-        if not was_running:
-            stopped = lifecycle.compose("stop", check=False)
-            remaining = lifecycle.compose("ps", "--status", "running", "--services", check=False)
-            if stopped.returncode or remaining.stdout.strip():
-                raise RuntimeError("could not restore the previously stopped state")
-    except Exception as exc:
-        rollback_detail = "rollback was not needed"
-        if mutation_started:
-            stopped = lifecycle.compose("stop", check=False)
-            if stopped.returncode:
+        changed = {key: values.get(key) for key in ("GAZE_API_IMAGE", "CLICKHOUSE_IMAGE", "GAZE_VERSION")}
+        values["GAZE_API_IMAGE"] = selection.images["api"]
+        values["CLICKHOUSE_IMAGE"] = selection.images["clickhouse"]
+        values["GAZE_VERSION"] = selection.version
+        candidate_started = False
+        try:
+            activate_management_bundle(bundle_work, lifecycle.ROOT)
+            lifecycle.save_config(values)
+            candidate_started = True
+            deployed = lifecycle.compose("up", "-d", "--no-build", "--force-recreate", check=False)
+            if deployed.returncode:
+                raise RuntimeError((deployed.stderr or deployed.stdout).strip() or "Compose deployment failed")
+            ok, reason = lifecycle.health(lifecycle.port())
+            if not ok:
+                raise RuntimeError(reason)
+            if not was_running:
+                stopped = lifecycle.compose("stop", check=False)
+                remaining = lifecycle.compose("ps", "--status", "running", "--services", check=False)
+                if stopped.returncode or remaining.stdout.strip():
+                    raise RuntimeError("could not restore the previously stopped state")
+        except Exception as exc:
+            stopped = lifecycle.compose("stop", check=False) if candidate_started else None
+            if stopped is not None and stopped.returncode:
                 _save(values, changed)
                 try:
                     restore_management_bundle(bundle_work, lifecycle.ROOT)
@@ -189,8 +189,8 @@ def update(args: list[str]) -> None:
                     restore_management_bundle(bundle_work, lifecycle.ROOT)
                     if candidate_started:
                         from deploy.backup_cli import restore_data_from_backup
-                    restore_data_from_backup(backup_path, password, safety_backup=False,
-                                             invalidate_sessions=False)
+                        restore_data_from_backup(backup_path, password, safety_backup=False,
+                                                 invalidate_sessions=False)
                     # Previously installed images remain cached even if candidate
                     # tags were pulled; restoring the old references uses them.
                     if was_running:
@@ -200,10 +200,11 @@ def update(args: list[str]) -> None:
                         ok, reason = lifecycle.health(lifecycle.port())
                         if not ok:
                             raise RuntimeError(reason)
+                    marker.unlink()
                     rollback_detail = "previous version restored" + (" with prior data" if candidate_started else "; data was unchanged")
                 except Exception as restore_exc:
                     rollback_detail = f"rollback failed: {restore_exc}"
-        lifecycle.fail(f"Update failed: {exc}; {rollback_detail}. Encrypted backup: {backup_path}")
+            lifecycle.fail(f"Update failed: {exc}; {rollback_detail}. Encrypted backup: {backup_path}")
 
     shutil.rmtree(bundle_work, ignore_errors=True)
     print(f"Updated to {selection.version}. Encrypted backup: {backup_path}")

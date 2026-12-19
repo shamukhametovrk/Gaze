@@ -159,6 +159,12 @@ def _restore_data(archive_root: Path, metadata: dict[str, object], *, preserve_p
                   "GAZE_CLICKHOUSE_STORAGE", "CLICKHOUSE_DB", "CLICKHOUSE_USER",
                   "CLICKHOUSE_PASSWORD")
     restored.update({key: current[key] for key in local_keys if key in current})
+    # A data restore must not silently downgrade the maintenance-aware API.
+    for key in ("GAZE_API_IMAGE", "CLICKHOUSE_IMAGE", "GAZE_VERSION", "GAZE_SCHEMA_VERSION"):
+        if key in current:
+            restored[key] = current[key]
+        else:
+            restored.pop(key, None)
     restored["API_PORT"] = str(preserve_port)
     restored.pop("INITIAL_PASSWORD", None)
 
@@ -226,29 +232,38 @@ def restore(args: list[str]) -> None:
         print("Restore cancelled; Gaze was not changed.")
         return
     insurance_password = getpass.getpass("Password for the safety backup: ")
-    insurance = create_managed_backup(gaze.DATA / "backups" / f"pre-restore-{int(time.time())}.gazebak", insurance_password)
     originally_running = "api" in _services()
     old_port = gaze.port()
-    try:
-        _compose("stop", timeout=60)
-        restore_data_from_backup(source, password, safety_backup=False)
-        _compose("up", "-d", timeout=90)
-        ok, detail = gaze.health(old_port, timeout=30)
-        if not ok:
-            raise BackupError(f"Restored Gaze did not pass health checks: {detail}")
-        if not originally_running:
-            _compose("stop", timeout=60)
-    except Exception:
-        _compose("stop", timeout=60)
+    with gaze.maintenance(originally_running) as marker:
         try:
-            restore_data_from_backup(insurance, insurance_password, safety_backup=False,
-                                     invalidate_sessions=False)
+            insurance = create_managed_backup(
+                gaze.DATA / "backups" / f"pre-restore-{int(time.time())}.gazebak", insurance_password)
+        except BaseException:
             if originally_running:
-                _compose("up", "-d", timeout=90)
-                healthy, detail = gaze.health(old_port, timeout=30)
-                if not healthy:
-                    raise BackupError(f"Rollback did not pass health checks: {detail}")
-        except Exception as rollback_exc:
-            raise BackupError(f"Restore failed and rollback failed: {rollback_exc}; safety backup: {insurance}") from rollback_exc
-        raise
+                _compose("up", "-d", "api", timeout=90)
+            marker.unlink()
+            raise
+        try:
+            _compose("stop", timeout=60)
+            restore_data_from_backup(source, password, safety_backup=False)
+            _compose("up", "-d", timeout=90)
+            ok, detail = gaze.health(old_port, timeout=30)
+            if not ok:
+                raise BackupError(f"Restored Gaze did not pass health checks: {detail}")
+            if not originally_running:
+                _compose("stop", timeout=60)
+        except Exception:
+            _compose("stop", timeout=60)
+            try:
+                restore_data_from_backup(insurance, insurance_password, safety_backup=False,
+                                         invalidate_sessions=False)
+                if originally_running:
+                    _compose("up", "-d", timeout=90)
+                    healthy, detail = gaze.health(old_port, timeout=30)
+                    if not healthy:
+                        raise BackupError(f"Rollback did not pass health checks: {detail}")
+            except Exception as rollback_exc:
+                raise BackupError(f"Restore failed and rollback failed: {rollback_exc}; safety backup: {insurance}") from rollback_exc
+            marker.unlink()
+            raise
     print(f"Gaze restored and checked. Safety backup: {insurance}")

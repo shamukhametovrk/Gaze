@@ -2,6 +2,7 @@
 """Manage a Gaze server installation."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import getpass
 import json
 import os
@@ -76,6 +77,29 @@ def running_components() -> set[str]:
 
 def running() -> bool:
     return bool(running_components())
+
+
+@contextmanager
+def maintenance(was_running: bool):
+    """Drain the old API before the safety snapshot and gate the candidate."""
+    marker = DATA / "auth" / ".maintenance"
+    marker.touch(exist_ok=False)
+    if was_running:
+        stopped = compose("stop", "-t", "30", "api", check=False)
+        if stopped.returncode:
+            compose("up", "-d", "api")
+            marker.unlink()
+            raise RuntimeError(stopped.stderr or "Could not stop API for maintenance")
+    # On error only the caller knows whether rollback completed safely.
+    # An interrupted or failed recovery must leave the gate closed.
+    try:
+        yield marker
+    except BaseException:
+        if marker.exists():
+            print(f"Maintenance remains active. Verify recovery before removing {marker}", file=sys.stderr)
+        raise
+    else:
+        marker.unlink()
 
 
 def health(p: int, timeout: float = 60) -> tuple[bool, str]:
