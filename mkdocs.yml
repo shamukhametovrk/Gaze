@@ -25,7 +25,6 @@ theme:
         name: Переключить на светлую тему
   features:
     - navigation.tabs
-    - navigation.sections
     - navigation.footer
     - navigation.top
     - content.code.copy
@@ -52,6 +51,8 @@ extra_css:
   - stylesheets/extra.css
 
 markdown_extensions:
+  - toc:
+      toc_depth: 3
   - attr_list
   - admonition
   - pymdownx.details
@@ -64,6 +65,7 @@ markdown_extensions:
 hooks:
   - hooks/openapi.py
   - hooks/installer.py
+  - hooks/srs.py
 
 watch:
   - windows_agent/version.py
@@ -77,20 +79,21 @@ nav:
       - Агент Windows: guide/windows.md
   - Руководство пользователя: guide/usage.md
   - Разработчикам:
-      - Проект:
-          - Описание продукта: product/description.md
-          - План Windows-агента: product/windows_agent.md
+      - Продукт: product/description.md
       - Требования:
-          - Use Cases:
-              - Сервер Gaze: requirements/use_cases/server.md
-              - Клиенты: requirements/use_cases/clients.md
-              - Windows-агент: requirements/use_cases/windows_agent.md
-              - Учётная запись и сессии: requirements/use_cases/account.md
-              - История активности: requirements/use_cases/history.md
-          - SRS: requirements/srs.md
+          - Реестр: requirements/registry.md
+          - Спецификация (SRS): requirements/srs.md
+      - Сценарии:
+          - Реестр: requirements/scenarios.md
+          - История: requirements/use_cases/history.md
+          - Учётная запись: requirements/use_cases/account.md
+          - Клиенты: requirements/use_cases/clients.md
+          - Windows-агент: requirements/use_cases/windows_agent.md
+          - Сервер: requirements/use_cases/server.md
       - Архитектура:
           - Контекст: architecture/c4_context.md
           - Контейнеры: architecture/c4_containers.md
-          - Хранилище авторизации: architecture/er_auth_storage.md
-          - Хранилище активности: architecture/er_activity_storage.md
-          - API сервера: architecture/backend_api.md
+          - Авторизация: architecture/er_auth_storage.md
+          - Активность: architecture/er_activity_storage.md
+          - API: architecture/backend_api.md
+      - Вопросы и пояснения: requirements/questions.md

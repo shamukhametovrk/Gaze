@@ -8,7 +8,7 @@ Download `Gaze-Setup-<version>-x64.exe` from an immutable stable GitHub Release 
 
 The Start menu shortcut and the per-user Windows Run entry point to `GazeLauncher.exe`, which starts the version named in `current.json`. Startup is in the signed-in desktop session, not a Windows service. Uninstall through Installed Apps keeps settings, session, and queue by default; full local removal requires a second explicit confirmation. Both options leave server history intact.
 
-The agent collects the foreground process name only. It does not record window titles, keystrokes, page contents, or screenshots. See the [product behavior](../docs/product/windows_agent.md) and [Windows use cases](../docs/requirements/use_cases/windows_agent.md).
+The agent collects the foreground process name only. It does not record window titles, keystrokes, page contents, or screenshots. See the [Windows requirements](../docs/requirements/srs.md#fr-068) and [Windows use cases](../docs/requirements/use_cases/windows_agent.md).
 
 ## User initiated updates
 
