@@ -12,8 +12,6 @@
 .daymetrics div:first-child strong{color:#ff8194}
 .daymap,.dayplot{touch-action:none;cursor:grab;user-select:none;min-width:0}
 .daymap{background:#101119;position:relative;overflow:hidden;padding:7px 0}
-.daymap div{position:relative;height:9px;margin:2px 0}
-.daymap i{position:absolute;height:100%;background:currentColor;min-width:1px}
 .daymap span{position:absolute;inset:1px auto 1px 0;border:2px solid #ff6179;box-shadow:0 0 0 1600px #10111988}
 .daylanes{display:grid;grid-template-columns:clamp(72px,13%,135px) minmax(0,1fr);margin:10px 0;background:#1d1e2b}
 .daylanes>div:first-child{padding-top:28px;background:#101119}

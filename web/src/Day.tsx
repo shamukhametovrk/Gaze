@@ -9,6 +9,49 @@ const duration = (ms: number) => {
   return [Math.floor(s/3600), Math.floor(s/60)%60, s%60].map(n => String(n).padStart(2,'0')).join(':')
 }
 type Segment = { a:number; b:number; item:Activity }
+function color(name:string) {
+  let hue=0
+  for(const c of name) hue=(hue*31+c.charCodeAt(0))%360
+  return 'hsl('+hue+' 65% 74%)'
+}
+
+// One canvas keeps the full-day overview proportional to the number of devices.
+function Overview({tracks,midnight,length,selected,group,selectedDevice}:{
+  tracks:Segment[][];midnight:number;length:number;selected:string;group:string;selectedDevice?:string
+}) {
+  const ref=useRef<HTMLCanvasElement>(null)
+  useEffect(()=>{
+    const canvas=ref.current!
+    function draw() {
+      const width=canvas.getBoundingClientRect().width
+      if(!width)return
+      const ratio=window.devicePixelRatio||1
+      const height=tracks.length*13
+      canvas.width=Math.round(width*ratio)
+      canvas.height=Math.round(height*ratio)
+      const ctx=canvas.getContext('2d')
+      if(!ctx)return
+      ctx.scale(canvas.width/width,canvas.height/height)
+      tracks.forEach((list,row)=>{
+        for(const s of list){
+          const a=Math.max(s.a,midnight),b=Math.min(s.b,midnight+length)
+          if(b<=a)continue
+          const muted=selected&&(group==='device'?s.item.collector_id!==selectedDevice:
+            s.item.target_id!==selected||s.item.target_type!==group)
+          ctx.globalAlpha=muted ? 0.2 : 1
+          ctx.fillStyle=color(s.item.target_id)
+          ctx.fillRect((a-midnight)*width/length,row*13+2,(b-a)*width/length,9)
+        }
+      })
+    }
+    draw()
+    const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(draw)
+    observer?.observe(canvas)
+    window.addEventListener('resize',draw)
+    return ()=>{observer?.disconnect();window.removeEventListener('resize',draw)}
+  },[tracks,midnight,length,selected,group,selectedDevice])
+  return <canvas ref={ref} aria-hidden="true" style={{display:'block',width:'100%',height:tracks.length*13}}/>
+}
 function summary(list: Segment[]) {
   let total=0, longest=0, start=0, end=0
   for (const {a,b} of list) {
@@ -25,21 +68,22 @@ export default function Day({en,logout}:{en:boolean;logout:()=>void}) {
   const today=dateKey(new Date())
   const [day,setDay]=useState(today)
   const [retry,reload]=useState(0)
-  const [items,setItems]=useState<Segment[]|null>(null)
+  const [result,setResult]=useState<{midnight:number;items:Segment[]}|null>(null)
   const [error,setError]=useState('')
   const midnight=+new Date(day+'T00:00:00')
+  const items=result?.midnight===midnight?result.items:null
   const next=new Date(midnight)
   next.setDate(next.getDate()+1)
   const length=+next-midnight
   useEffect(()=>{
     const controller=new AbortController()
     const {signal}=controller
-    setItems(null)
+    setResult(null)
     setError('')
     async function load() {
       const stop=Math.min(Date.now(),midnight+length)
       const found=new Map<string,Segment>()
-      const query=new URLSearchParams({from:new Date(midnight).toISOString(),to:new Date(stop).toISOString(),limit:'100'})
+      const query=new URLSearchParams({from:new Date(midnight).toISOString(),to:new Date(stop).toISOString(),limit:'500'})
       while(!signal.aborted && stop>midnight){
         const page=await api.history(query,signal)
         for(const item of page.items){
@@ -50,7 +94,7 @@ export default function Day({en,logout}:{en:boolean;logout:()=>void}) {
         if(!page.next_cursor) break
         query.set('cursor',page.next_cursor)
       }
-      if(!signal.aborted) setItems([...found.values()].sort((x,y)=>x.a-y.a))
+      if(!signal.aborted) setResult({midnight,items:[...found.values()].sort((x,y)=>x.a-y.a)})
     }
     load().catch(e=>{if(!signal.aborted){if(isUnauthorized(e)) logout();else setError(errorText(e))}})
     return ()=>controller.abort()
@@ -91,6 +135,21 @@ function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;len
     }
     return [...map.values()]
   },[items])
+  const indexed=useMemo(()=>tracks.map(list=>{
+    let end=-Infinity
+    return list.map(segment=>{
+      end=Math.max(end,segment.b)
+      return {segment,end}
+    })
+  }),[tracks])
+  function visible(index:typeof indexed[number]) {
+    let lo=0,hi=index.length
+    while(lo<hi){const mid=(lo+hi)>>>1;if(index[mid].end<=left)lo=mid+1;else hi=mid}
+    const first=lo
+    hi=index.length
+    while(lo<hi){const mid=(lo+hi)>>>1;if(index[mid].segment.a<right)lo=mid+1;else hi=mid}
+    return index.slice(first,lo).map(entry=>entry.segment)
+  }
   const device=(s:Segment)=>({windows_agent:'Windows',android:'Android',browser_extension:t('Браузер','Browser')})[s.item.source]+' · '+s.item.collector_id.slice(-6)
   const key=(s:Segment)=>group==='device'?device(s):s.item.target_id
   const groups=new Map<string,Segment[]>()
@@ -149,16 +208,15 @@ function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;len
     el.addEventListener('wheel',wheel,{passive:false})
     return ()=>{el.removeEventListener('wheel',wheel);stopZoom()}
   },[midnight,length])
-  function bars(list:Segment[],mini=false){
-    const from=mini?midnight:left, width=mini?length:size
+  function bars(list:Segment[]){
+    const from=left, width=size
     return list.map(s=>{
       const a=Math.max(s.a,from),b=Math.min(s.b,from+width)
       if(b<=a)return null
       const name=s.item.target_id
-      const hue=Array.from(name).reduce((h,c)=>(h*31+c.charCodeAt(0))%360,0)
       const muted=selected&&(key(s)!==selected||group!=='device'&&group!==s.item.target_type)
-      const style={left:100*(a-from)/width+'%',width:100*(b-a)/width+'%',color:'hsl('+hue+' 65% 74%)',opacity:muted?.2:1}
-      return mini?<i key={s.item.interval_id} style={style}/>:<button key={s.item.interval_id} style={style}
+      const style={left:100*(a-from)/width+'%',width:100*(b-a)/width+'%',color:color(name),opacity:muted?.2:1}
+      return <button key={s.item.interval_id} style={style}
         title={name+' · '+clock(s.a)+' – '+clock(s.b)} onClick={()=>show(s)}>{(b-a)/width>.04?name:''}</button>
     })
   }
@@ -186,7 +244,7 @@ function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;len
       drag.current={x:e.clientX,left:origin,scale:length/rect.width}
     }} onPointerMove={e=>{const d=drag.current;if(d)move(d.left+(e.clientX-d.x)*d.scale,size)}}
       onLostPointerCapture={()=>drag.current=null} onDoubleClick={()=>move(midnight,length)}>
-      {tracks.map(list=><div key={list[0].item.collector_id}>{bars(list,true)}</div>)}
+      <Overview {...{tracks,midnight,length,selected,group}} selectedDevice={group==='device'?tracks.find(list=>device(list[0])===selected)?.[0].item.collector_id:undefined}/>
       <span style={{left:100*(left-midnight)/length+'%',width:100*size/length+'%'}}/>
     </div>
     <div className="daylanes">
@@ -196,7 +254,7 @@ function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;len
         onPointerLeave={e=>{if(!e.currentTarget.hasPointerCapture(e.pointerId))drag.current=null}}
         onPointerUp={()=>drag.current=null} onPointerCancel={()=>drag.current=null}>
         <div className="dayticks">{[0,1,2,3].map(n=><span key={n}>{clock(left+size*n/4)}</span>)}</div>
-        {tracks.map(list=><div className="daylane" key={list[0].item.collector_id}>{bars(list)}</div>)}
+        {tracks.map((list,i)=><div className="daylane" key={list[0].item.collector_id}>{bars(visible(indexed[i]))}</div>)}
       </div>
     </div>
     {detail&&<p>{detail.item.target_id} · {device(detail)} · {clock(detail.a)} – {clock(detail.b)} · {duration(detail.b-detail.a)} <button onClick={()=>show(undefined)}>×</button></p>}
