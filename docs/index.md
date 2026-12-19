@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/shamukhametovrk/Gaze/main/deploy/in
 
 ## 2. Подключите Windows
 
-[Скачать Gaze для Windows x64](https://github.com/shamukhametovrk/Gaze/releases/download/agent-v0.5.0/Gaze-Setup-0.5.0-x64.exe){ .md-button .md-button--primary } · [Как установить](guide/windows.md)
+[Скачать Gaze для Windows x64](https://github.com/shamukhametovrk/Gaze/releases/download/agent-v0.5.1/Gaze-Setup-0.5.1-x64.exe){ .md-button .md-button--primary } · [Как установить](guide/windows.md)
 
 Откройте Gaze после установки. Нажмите **Разрешить**, чтобы записывать названия приложений и время работы. Введите адрес сайта (например, `https://gaze.example.org`) и пароль.
 

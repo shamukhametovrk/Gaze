@@ -4,7 +4,7 @@
 
 ## Установите агент
 
-1. [Скачайте Gaze для Windows x64](https://github.com/shamukhametovrk/Gaze/releases/download/agent-v0.5.0/Gaze-Setup-0.5.0-x64.exe).
+1. [Скачайте Gaze для Windows x64](https://github.com/shamukhametovrk/Gaze/releases/download/agent-v0.5.1/Gaze-Setup-0.5.1-x64.exe).
 2. Откройте скачанный файл и завершите установку.
 3. Откройте Gaze из меню «Пуск», если окно не появилось само.
 
