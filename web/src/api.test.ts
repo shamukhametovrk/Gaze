@@ -7,7 +7,7 @@ describe('API client', () => {
   it('creates a web session without exposing token handling to JavaScript', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 201 }))
     await api.login('long-password')
-    expect(fetch).toHaveBeenCalledWith('/api/v1/auth/sessions', expect.objectContaining({
+    expect(fetch).toHaveBeenCalledWith('/api/auth/sessions', expect.objectContaining({
       method: 'POST', credentials: 'same-origin',
       body: JSON.stringify({ password: 'long-password', client_type: 'web' }),
     }))

@@ -1,6 +1,6 @@
 import Day from './Day'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Activity, api, CollectorSession, errorText, isUnauthorized, Page, Source } from './api'
+import { Activity, api, Collector, CollectorSession, errorText, isUnauthorized, Page, Source } from './api'
 import { Activity as ActivityIcon, ArrowDown, ArrowRight, Clock3, Eye, EyeOff, KeyRound, Laptop, LogOut, RefreshCw, Shield, Smartphone, Globe2, X } from 'lucide-react'
 import { formatDate, getLanguage, Language, localizeDOM, setLanguage } from './i18n'
 import { logoutWithDeadline } from './logout'
@@ -17,6 +17,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('day')
   const [checking, setChecking] = useState(true)
   const [toast, setToast] = useState('')
+  const [backupError, setBackupError] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const leavingRef = useRef(false)
   const [loginBusy, setLoginBusy] = useState(false)
@@ -44,6 +45,17 @@ export default function App() {
     finally { setChecking(false) }
   }, [])
   useEffect(() => { void checkSession() }, [checkSession])
+  useEffect(() => {
+    if (!authenticated) { setBackupError(false); return }
+    let active = true
+    const refresh = () => { void api.backupStatus().then(s => {
+      if (active) setBackupError(s.last_attempt?.result === 'failed')
+    }).catch(() => {}) }
+    refresh()
+    const timer = setInterval(refresh, 60000)
+    window.addEventListener('focus', refresh)
+    return () => { active = false; clearInterval(timer); window.removeEventListener('focus', refresh) }
+  }, [authenticated])
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 5000); return () => clearTimeout(timer) }, [toast])
 
   async function login(password: string) {
@@ -82,6 +94,7 @@ export default function App() {
     </header>
     <main className="main-area">
       <div className="content">
+        {backupError && <p role="alert" className="inline-error">Последняя попытка резервного копирования завершилась ошибкой. Проверьте `gaze backup status` на сервере.</p>}
         {tab === 'day' && <Day en={language === 'en'} logout={markUnauthorized}/>}
         {tab === 'history' && <History onUnauthorized={markUnauthorized} />}
         {tab === 'sessions' && <Sessions onUnauthorized={markUnauthorized} onError={setToast} />}
@@ -113,7 +126,7 @@ function History({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [searched, setSearched] = useState(false)
   const [requestNum, setRequestNum] = useState(0)
   const [applied, setApplied] = useState<{ from: string; to: string; source: string; target: string; collector: string; cursor: string | null } | null>(null)
-  const [collectors, setCollectors] = useState<CollectorSession[]>([])
+  const [collectors, setCollectors] = useState<Collector[]>([])
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
   const load = useCallback(async () => {
     if (!applied) return
@@ -128,7 +141,14 @@ function History({ onUnauthorized }: { onUnauthorized: () => void }) {
     catch (e) { if (isUnauthorized(e)) onUnauthorized(); else setHistoryError(errorText(e, 'Ошибка загрузки')); setPage({ items: [], next_cursor: null }) }
     finally { setLoading(false) }
   }, [applied, onUnauthorized])
-  useEffect(() => { let active = true; api.sessions().then(x => { if (active) setCollectors(x) }).catch(e => { if (isUnauthorized(e)) onUnauthorized() }); return () => { active = false } }, [onUnauthorized])
+  useEffect(() => {
+    let active = true
+    if (!from || !to || new Date(from) >= new Date(to)) { setCollectors([]); return }
+    api.collectors(isoFromInput(from), isoFromInput(to)).then(x => {
+      if (active) { setCollectors(x); setCollector(current => x.some(c => c.collector_id === current) ? current : '') }
+    }).catch(e => { if (active) { setCollectors([]); if (isUnauthorized(e)) onUnauthorized() } })
+    return () => { active = false }
+  }, [from, to, onUnauthorized])
   useEffect(() => { if (requestNum > 0) void load() }, [requestNum, load])
   const apply = () => { setApplied({ from, to, source, target, collector, cursor: null }); setSearched(true); setRequestNum(n => n + 1) }
   const reset = () => { const end = new Date(); setFrom(localInputDate(new Date(end.getTime() - 7 * 86400000))); setTo(localInputDate(end)); setSource(''); setTarget(''); setCollector(''); setHistoryError(''); setSearched(false); setPage({ items: [], next_cursor: null }) }
@@ -136,25 +156,25 @@ function History({ onUnauthorized }: { onUnauthorized: () => void }) {
   const activeFilters = [applied?.source && sourceNames[applied.source as Source], applied?.target && `«${applied.target}»`, applied?.collector && 'Устройство'].filter(Boolean)
   return <>
     <div className="page-heading"><div><p className="eyebrow">ВАШ ЦИФРОВОЙ СЛЕД</p><h1>История активности</h1><p className="subheading">Посмотрите, чем вы занимались на своих устройствах.</p></div><div className="range-chip"><Clock3 size={15}/> Временная зона: {tz}</div></div>
-    <section className="filter-card"><div className="filter-top"><div><h2>Параметры истории</h2><p>Выберите период и настройте фильтры</p></div><button className="text-button" onClick={reset}>Сбросить</button></div><div className="filter-grid"><div className="field"><label htmlFor="date-from">Начало периода</label><input id="date-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)}/></div><div className="field"><label htmlFor="date-to">Конец периода</label><input id="date-to" type="datetime-local" value={to} onChange={e => setTo(e.target.value)}/></div><div className="field"><label htmlFor="source-filter">Источник</label><select id="source-filter" value={source} onChange={e => setSource(e.target.value)}><option value="">Все устройства</option><option value="android">Android</option><option value="browser_extension">Браузер</option><option value="windows_agent">Windows</option></select></div><div className="field"><label htmlFor="target-filter">Приложение или сайт</label><input id="target-filter" value={target} onChange={e => setTarget(e.target.value)} placeholder="Например, github.com"/></div><div className="field collector-field"><label htmlFor="collector-filter">Экземпляр устройства</label><select id="collector-filter" value={collector} onChange={e => setCollector(e.target.value)}><option value="">Все экземпляры</option>{collectors.map(c => <option key={c.collector_id} value={c.collector_id}>{sourceNames[c.client_type]} · {c.collector_id.slice(0, 8)}</option>)}</select></div><button className="primary search-button" onClick={apply} disabled={loading}>{loading ? <span className="spinner light"/> : <ArrowRight size={16}/>}Показать историю</button></div>{historyError && <p role="alert" className="inline-error">{historyError}</p>}</section>
+    <section className="filter-card"><div className="filter-top"><div><h2>Параметры истории</h2><p>Выберите период и настройте фильтры</p></div><button className="text-button" onClick={reset}>Сбросить</button></div><div className="filter-grid"><div className="field"><label htmlFor="date-from">Начало периода</label><input id="date-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)}/></div><div className="field"><label htmlFor="date-to">Конец периода</label><input id="date-to" type="datetime-local" value={to} onChange={e => setTo(e.target.value)}/></div><div className="field"><label htmlFor="source-filter">Источник</label><select id="source-filter" value={source} onChange={e => setSource(e.target.value)}><option value="">Все устройства</option><option value="android">Android</option><option value="browser_extension">Браузер</option><option value="windows_agent">Windows</option></select></div><div className="field"><label htmlFor="target-filter">Приложение или сайт</label><input id="target-filter" value={target} onChange={e => setTarget(e.target.value)} placeholder="Например, github.com"/></div><div className="field collector-field"><label htmlFor="collector-filter">Экземпляр устройства</label><select id="collector-filter" value={collector} onChange={e => setCollector(e.target.value)}><option value="">Все экземпляры</option>{collectors.map(c => <option key={c.collector_id} value={c.collector_id}>{c.name}</option>)}</select></div><button className="primary search-button" onClick={apply} disabled={loading}>{loading ? <span className="spinner light"/> : <ArrowRight size={16}/>}Показать историю</button></div>{historyError && <p role="alert" className="inline-error">{historyError}</p>}</section>
     <div className="results-heading"><div><h2>Активность</h2><span className="result-count">{searched && !historyError ? `${page.items.length} записей на странице` : 'События за выбранный период'}</span></div>{activeFilters.length > 0 && <div className="chips">{activeFilters.map((x, i) => <span key={i} className="chip">{x}</span>)}</div>}</div>
     {loading && <div className="table-loading"><span className="spinner"/> Загружаем историю…</div>}
     {!loading && historyError && <Empty icon={<ActivityIcon size={22}/>} title="Ошибка загрузки" text="Не удалось получить историю. Проверьте подключение и повторите запрос." action={<button className="secondary" onClick={apply}><RefreshCw size={15}/>Повторить</button>}/>}
     {!loading && !historyError && searched && page.items.length === 0 && <Empty icon={<ActivityIcon size={22}/>} title="Нет данных" text="За этот период активности не найдено. Попробуйте изменить период или фильтры." action={<button className="secondary" onClick={reset}>Сбросить фильтры</button>}/>}
     {!loading && !searched && <div className="welcome-panel"><div className="welcome-icon"><ActivityIcon size={23}/></div><div><h3>Всё важное — в одном месте</h3><p>Выберите период и нажмите «Показать историю», чтобы увидеть активность с ваших устройств.</p></div><ArrowDown size={19}/></div>}
-    {!loading && searched && !historyError && page.items.length > 0 && <><div className="activity-table-wrap"><table className="activity-table"><thead><tr><th>ПРИЛОЖЕНИЕ / САЙТ</th><th>УСТРОЙСТВО</th><th>ВРЕМЯ</th><th>ДЛИТЕЛЬНОСТЬ</th></tr></thead><tbody>{page.items.map(row => <ActivityRow key={row.interval_id} item={row}/>)}</tbody></table></div><div className="pagination"><span>Показано {page.items.length} записей</span><button className="secondary" onClick={next} disabled={!page.next_cursor || loading}>Следующая страница<ArrowRight size={15}/></button></div></>}
+    {!loading && searched && !historyError && page.items.length > 0 && <><div className="activity-table-wrap"><table className="activity-table"><thead><tr><th>ПРИЛОЖЕНИЕ / САЙТ</th><th>УСТРОЙСТВО</th><th>ВРЕМЯ</th><th>ДЛИТЕЛЬНОСТЬ</th></tr></thead><tbody>{page.items.map(row => <ActivityRow key={row.interval_id} item={row} collectorName={collectors.find(c => c.collector_id === row.collector_id)?.name}/>)}</tbody></table></div><div className="pagination"><span>Показано {page.items.length} записей</span><button className="secondary" onClick={next} disabled={!page.next_cursor || loading}>Следующая страница<ArrowRight size={15}/></button></div></>}
     <p className="timezone-note">Время показано в зоне {tz}. Данные отображаются без изменений.</p>
   </>
 }
 
-function ActivityRow({ item }: { item: Activity }) {
+function ActivityRow({ item, collectorName }: { item: Activity; collectorName?: string }) {
   const Icon = sourceIcons[item.source]
   const seconds = Math.max(0, Math.round((new Date(item.ended_at).getTime() - new Date(item.started_at).getTime()) / 1000))
   const language = getLanguage()
   const duration = language === 'en'
     ? seconds < 60 ? `${seconds} sec` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} sec` : ''}`
     : seconds < 60 ? `${seconds} сек` : `${Math.floor(seconds / 60)} мин${seconds % 60 ? ` ${seconds % 60} сек` : ''}`
-  return <tr><td><div className="target-cell"><span className={`target-icon ${item.target_type}`}><Globe2 size={16}/></span><div><strong>{item.target_id}</strong><span>{item.target_type === 'website' ? 'Веб-сайт' : 'Приложение'}</span></div></div></td><td><span className={`device-badge ${item.source}`}><Icon size={14}/>{sourceNames[item.source]}</span></td><td><div className="time-cell">{dateLabel(item.started_at)}<span>до {new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(item.ended_at))}</span></div></td><td><span className="duration">{duration}</span></td></tr>
+  return <tr><td><div className="target-cell"><span className={`target-icon ${item.target_type}`}><Globe2 size={16}/></span><div><strong>{item.target_id}</strong><span>{item.target_type === 'website' ? 'Веб-сайт' : 'Приложение'}</span></div></div></td><td><span className={`device-badge ${item.source}`}><Icon size={14}/>{collectorName || sourceNames[item.source]}</span></td><td><div className="time-cell">{dateLabel(item.started_at)}<span>до {new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(item.ended_at))}</span></div></td><td><span className="duration">{duration}</span></td></tr>
 }
 
 function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-card"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{text}</p>{action}</div> }
@@ -167,10 +187,25 @@ function Sessions({ onUnauthorized, onError }: { onUnauthorized: () => void; onE
   const [confirmAll, setConfirmAll] = useState(false)
   const load = useCallback(async () => { setLoading(true); setError(''); try { setItems(await api.sessions()) } catch (e) { if (isUnauthorized(e)) onUnauthorized(); else setError(errorText(e)); } finally { setLoading(false) } }, [onUnauthorized])
   useEffect(() => { void load() }, [load])
+  async function rename(s: CollectorSession) {
+    let name = s.collector_name || ''
+    while (true) {
+      const input = window.prompt('Имя сборщика', name)
+      if (input === null) return
+      name = input.trim()
+      if (!name || name.length > 80) { onError('Введите имя длиной до 80 символов'); continue }
+      try { await api.renameCollector(s.collector_id, name); await load(); return }
+      catch (e) {
+        if (isUnauthorized(e)) { onUnauthorized(); return }
+        if ((e as { code?: string }).code === 'collector_name_conflict') { onError('Имя уже используется'); continue }
+        onError(errorText(e)); return
+      }
+    }
+  }
   async function revoke(id: string) { setBusy(id); try { await api.revoke(id); setItems(prev => prev.filter(s => s.session_id !== id)); onError('Сессия устройства завершена') } catch (e) { if (isUnauthorized(e)) onUnauthorized(); else { onError(errorText(e)); if ((e as { code?: string }).code === 'session_not_found') void load() } } finally { setBusy('') } }
   async function revokeAll() { setBusy('all'); try { await api.revokeAll(); setItems([]); onError('Все сессии устройств завершены'); setConfirmAll(false) } catch (e) { if (isUnauthorized(e)) onUnauthorized(); else onError(errorText(e)) } finally { setBusy('') } }
   const grouped = useMemo(() => items.reduce<Record<string, CollectorSession[]>>((acc, s) => { (acc[s.client_type] ||= []).push(s); return acc }, {}), [items])
-  return <><div className="page-heading"><div><p className="eyebrow">ПОДКЛЮЧЁННЫЕ КЛИЕНТЫ</p><h1>Ваши устройства</h1><p className="subheading">Управляйте сессиями устройств, которые собирают вашу активность.</p></div><button className="secondary refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/>Обновить список</button></div><section className="stat-row"><div className="stat-card"><span className="stat-icon blue"><Laptop size={19}/></span><div><strong>{items.length}</strong><span>Активных сессий</span></div></div><div className="stat-card"><span className="stat-icon green"><Shield size={19}/></span><div><strong>Защищено</strong><span>Сессии авторизованы</span></div></div></section><div className="section-title-row"><div><h2>Сессии сборщиков</h2><p>Неактивные устройства остаются в списке, пока сессия действует.</p></div>{items.length > 0 && <button className="danger-ghost" onClick={() => setConfirmAll(true)}><LogOut size={15}/>Завершить все</button>}</div>{error && <div className="error-banner" role="alert">{error}<button onClick={() => void load()}>Повторить</button></div>}{loading ? <div className="empty-card"><span className="spinner"/>Загружаем устройства…</div> : !error && items.length === 0 ? <Empty icon={<Laptop size={22}/>} title="Нет подключённых устройств" text="Когда вы войдёте в Gaze на телефоне, компьютере или в браузере, устройства появятся здесь."/> : !error && Object.entries(grouped).map(([type, sessions]) => { const Icon = sourceIcons[type as Source]; return <section className="device-section" key={type}><div className="device-section-heading"><span className={`device-heading-icon ${type}`}><Icon size={17}/></span><div><strong>{sourceNames[type as Source]}</strong><span>{sessions.length} {sessions.length === 1 ? 'устройство' : sessions.length < 5 ? 'устройства' : 'устройств'}</span></div></div>{sessions.map(s => <div className="session-card" key={s.session_id}><div className="session-main"><div className="session-avatar"><Icon size={18}/></div><div className="session-copy"><strong>{sourceNames[s.client_type]} <span className="session-id">· {s.collector_id.slice(0, 8)}</span></strong><span>Последняя активность: {dateLabel(s.last_used_at)}</span></div></div><div className="session-meta"><span>Вход {dateLabel(s.created_at, false)}</span><span>Истекает {dateLabel(s.expires_at, false)}</span></div><button className="danger-ghost revoke-button" onClick={() => void revoke(s.session_id)} disabled={busy === s.session_id} aria-label={`Завершить сессию ${s.collector_id}`}>{busy === s.session_id ? <span className="spinner small-spinner"/> : <LogOut size={15}/>}Завершить</button></div>)}</section> })}<p className="timezone-note">Даты отображаются в зоне {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>{confirmAll && <Dialog title="Завершить все сессии?" onClose={() => setConfirmAll(false)}><p>Все сессии Android, Windows и браузерных расширений будут завершены. Веб-сессия останется активной.</p><div className="dialog-actions"><button className="secondary" onClick={() => setConfirmAll(false)}>Отмена</button><button className="danger-button" onClick={() => void revokeAll()} disabled={busy === 'all'}>{busy === 'all' ? 'Завершаем…' : 'Завершить все'}</button></div></Dialog>}</>
+  return <><div className="page-heading"><div><p className="eyebrow">ПОДКЛЮЧЁННЫЕ КЛИЕНТЫ</p><h1>Ваши устройства</h1><p className="subheading">Управляйте сессиями устройств, которые собирают вашу активность.</p></div><button className="secondary refresh-button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/>Обновить список</button></div><section className="stat-row"><div className="stat-card"><span className="stat-icon blue"><Laptop size={19}/></span><div><strong>{items.length}</strong><span>Активных сессий</span></div></div><div className="stat-card"><span className="stat-icon green"><Shield size={19}/></span><div><strong>Защищено</strong><span>Сессии авторизованы</span></div></div></section><div className="section-title-row"><div><h2>Сессии сборщиков</h2><p>Неактивные устройства остаются в списке, пока сессия действует.</p></div>{items.length > 0 && <button className="danger-ghost" onClick={() => setConfirmAll(true)}><LogOut size={15}/>Завершить все</button>}</div>{error && <div className="error-banner" role="alert">{error}<button onClick={() => void load()}>Повторить</button></div>}{loading ? <div className="empty-card"><span className="spinner"/>Загружаем устройства…</div> : !error && items.length === 0 ? <Empty icon={<Laptop size={22}/>} title="Нет подключённых устройств" text="Когда вы войдёте в Gaze на телефоне, компьютере или в браузере, устройства появятся здесь."/> : !error && Object.entries(grouped).map(([type, sessions]) => { const Icon = sourceIcons[type as Source]; return <section className="device-section" key={type}><div className="device-section-heading"><span className={`device-heading-icon ${type}`}><Icon size={17}/></span><div><strong>{sourceNames[type as Source]}</strong><span>{sessions.length} {sessions.length === 1 ? 'устройство' : sessions.length < 5 ? 'устройства' : 'устройств'}</span></div></div>{sessions.map(s => <div className="session-card" key={s.session_id}><div className="session-main"><div className="session-avatar"><Icon size={18}/></div><div className="session-copy"><strong>{s.collector_name || sourceNames[s.client_type]}</strong><span>Последняя активность: {dateLabel(s.last_used_at)}</span></div></div><div className="session-meta"><span>Вход {dateLabel(s.created_at, false)}</span><span>Истекает {dateLabel(s.expires_at, false)}</span></div><button className="secondary" onClick={() => void rename(s)}>Переименовать</button><button className="danger-ghost revoke-button" onClick={() => void revoke(s.session_id)} disabled={busy === s.session_id} aria-label={`Завершить сессию ${s.collector_id}`}>{busy === s.session_id ? <span className="spinner small-spinner"/> : <LogOut size={15}/>}Завершить</button></div>)}</section> })}<p className="timezone-note">Даты отображаются в зоне {Intl.DateTimeFormat().resolvedOptions().timeZone}.</p>{confirmAll && <Dialog title="Завершить все сессии?" onClose={() => setConfirmAll(false)}><p>Все сессии Android, Windows и браузерных расширений будут завершены. Веб-сессия останется активной.</p><div className="dialog-actions"><button className="secondary" onClick={() => setConfirmAll(false)}>Отмена</button><button className="danger-button" onClick={() => void revokeAll()} disabled={busy === 'all'}>{busy === 'all' ? 'Завершаем…' : 'Завершить все'}</button></div></Dialog>}</>
 }
 
 function Security({ onUnauthorized, onError }: { onUnauthorized: () => void; onError: (message: string) => void }) {

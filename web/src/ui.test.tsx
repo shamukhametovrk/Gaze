@@ -7,6 +7,21 @@ beforeEach(() => cleanup())
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 describe('Gaze web flow', () => {
+  it('warns about the last backup failure and clears the warning after success', async () => {
+    let failed = true
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).endsWith('/backup/status')) {
+        return ok({ last_success: null, last_attempt: { result: failed ? 'failed' : 'success', error: failed ? 'disk full' : null } })
+      }
+      return ok({ items: [], next_cursor: null })
+    })
+    render(<App />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('резервного копирования')
+    failed = false
+    fireEvent.focus(window)
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+  })
+
   it('keeps the session visible after an unconfirmed sign out and retries only on command', async () => {
     let attempts = 0
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -34,8 +49,7 @@ describe('Gaze web flow', () => {
       .mockResolvedValueOnce(ok({ code: 'invalid_password', message: 'wrong' }, 401))
       .mockResolvedValueOnce(ok({ session_id: 'web-session' }, 201))
       .mockResolvedValueOnce(ok({ items: [] }))
-      .mockResolvedValueOnce(ok({ items: [] }))
-      .mockResolvedValueOnce(ok({ items: [], next_cursor: null }))
+      .mockImplementation(async () => ok({ items: [], next_cursor: null }))
     render(<App />)
     const password = await screen.findByLabelText('Пароль')
     fireEvent.change(password, { target: { value: 'incorrect' } })
@@ -47,8 +61,8 @@ describe('Gaze web flow', () => {
     fireEvent.click(screen.getByRole('button', { name: 'История' }))
     expect(await screen.findByRole('heading', { name: 'История активности' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /показать историю/i }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/v1/activity-intervals?'), expect.anything()))
-    expect(screen.getByText('Нет данных')).toBeInTheDocument()
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/activity-intervals?'), expect.anything()))
+    expect(await screen.findByText('Нет данных')).toBeInTheDocument()
   })
 
   it('enforces password length before requesting a validation challenge', async () => {

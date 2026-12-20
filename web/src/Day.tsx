@@ -70,6 +70,7 @@ export default function Day({en,logout}:{en:boolean;logout:()=>void}) {
   const [retry,reload]=useState(0)
   const [result,setResult]=useState<{midnight:number;items:Segment[]}|null>(null)
   const [error,setError]=useState('')
+  const [names,setNames]=useState<Record<string,string>>({})
   const midnight=+new Date(day+'T00:00:00')
   const items=result?.midnight===midnight?result.items:null
   const next=new Date(midnight)
@@ -82,6 +83,8 @@ export default function Day({en,logout}:{en:boolean;logout:()=>void}) {
     setError('')
     async function load() {
       const stop=Math.min(Date.now(),midnight+length)
+      const collectors=stop>midnight ? await api.collectors(new Date(midnight).toISOString(),new Date(stop).toISOString()) : []
+      if(!signal.aborted) setNames(Object.fromEntries(collectors.map(c=>[c.collector_id,c.name])))
       const found=new Map<string,Segment>()
       const query=new URLSearchParams({from:new Date(midnight).toISOString(),to:new Date(stop).toISOString(),limit:'500'})
       while(!signal.aborted && stop>midnight){
@@ -113,11 +116,11 @@ export default function Day({en,logout}:{en:boolean;logout:()=>void}) {
     </div>
     {error?<div role="alert">{error} <button onClick={()=>reload(v=>v+1)}>{t('Повторить','Retry')}</button></div>
       :!items?t('Загрузка…','Loading…'):!items.length?t('За этот день нет активности','No activity on this day')
-      :<Timeline key={day+retry} {...{items,midnight,length,t}}/>}
+      :<Timeline key={day+retry} {...{items,midnight,length,t,names}}/>}
   </section>
 }
 
-function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;length:number;t:(r:string,e:string)=>string}){
+function Timeline({items,midnight,length,t,names}:{items:Segment[];midnight:number;length:number;t:(r:string,e:string)=>string;names:Record<string,string>}){
   const stats=useMemo(()=>summary(items),[items])
   const [view,setView]=useState({left:Math.max(midnight,stats.end-1800000),size:1800000})
   const [group,setGroup]=useState('application')
@@ -150,7 +153,7 @@ function Timeline({items,midnight,length,t}:{items:Segment[];midnight:number;len
     while(lo<hi){const mid=(lo+hi)>>>1;if(index[mid].segment.a<right)lo=mid+1;else hi=mid}
     return index.slice(first,lo).map(entry=>entry.segment)
   }
-  const device=(s:Segment)=>({windows_agent:'Windows',android:'Android',browser_extension:t('Браузер','Browser')})[s.item.source]+' · '+s.item.collector_id.slice(-6)
+  const device=(s:Segment)=>names[s.item.collector_id] || ({windows_agent:'Windows',android:'Android',browser_extension:t('Браузер','Browser')})[s.item.source]+' · '+s.item.collector_id.slice(-6)
   const key=(s:Segment)=>group==='device'?device(s):s.item.target_id
   const groups=new Map<string,Segment[]>()
   for(const s of items){

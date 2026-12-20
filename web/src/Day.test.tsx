@@ -7,6 +7,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks()})
 
 describe('day timeline',()=>{
   it('loads all 500-item pages and draws the overview without a DOM bar per interval',async()=>{
+    vi.spyOn(api,'collectors').mockResolvedValue([])
     const now=new Date()
     const midnight=+new Date(now.getFullYear(),now.getMonth(),now.getDate())
     // Keep the entire fixture in the past even when the test runs near midnight.
