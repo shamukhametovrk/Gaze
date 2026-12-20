@@ -7,6 +7,25 @@ beforeEach(() => cleanup())
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 describe('Gaze web flow', () => {
+  it.each([false, true])('validates before changing the password (revoke=%s)', async revoke => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok({ items: [], next_cursor: null }))
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Мой день' })
+    fireEvent.click(screen.getByRole('button', { name: 'Безопасность' }))
+    fireEvent.change(screen.getByLabelText('Текущий пароль'), { target: { value: 'old password here' } })
+    fireEvent.change(screen.getByLabelText('Новый пароль'), { target: { value: 'new password here' } })
+    fireEvent.change(screen.getByLabelText('Повторите новый пароль'), { target: { value: 'new password here' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Продолжить' }))
+    await screen.findByRole('dialog', { name: 'Завершить все активные сессии?' })
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: revoke ? 'Да' : 'Нет' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/auth/password', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ current_password: 'old password here', new_password: 'new password here', revoke_all_sessions: revoke }),
+    })))
+    if (revoke) await screen.findByRole('heading', { name: 'С возвращением' })
+    else await screen.findByText('Пароль успешно изменён.')
+  })
+
   it('warns about the last backup failure and clears the warning after success', async () => {
     let failed = true
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {

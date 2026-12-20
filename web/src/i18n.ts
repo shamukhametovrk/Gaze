@@ -1,6 +1,8 @@
 export type Language = 'ru' | 'en'
 
 const ruToEn: Record<string, string> = {
+  'Последняя попытка резервного копирования завершилась ошибкой. Проверьте статус резервного копирования на сервере.': 'The last backup attempt failed. Check the backup status on the server.',
+  'Пароль успешно изменён': 'Password changed successfully',
   'Загружаем Gaze': 'Loading Gaze',
   'РАБОЧЕЕ ПРОСТРАНСТВО': 'WORKSPACE',
   'История': 'History', 'Устройства': 'Devices', 'Безопасность': 'Security',
@@ -38,7 +40,7 @@ const ruToEn: Record<string, string> = {
   'Изменить пароль': 'Change password', 'Введите текущий пароль и придумайте новый. Не используйте пароли, которыми пользуетесь на других сайтах.': 'Enter your current password and choose a new one. Do not reuse passwords from other sites.',
   'Текущий пароль': 'Current password', 'Новый пароль': 'New password', 'Повторите новый пароль': 'Confirm new password', 'От 15 до 128 символов': '15 to 128 characters',
   'Продолжить': 'Continue', 'Проверяем…': 'Checking…', 'Надёжный пароль': 'A strong password', 'Используйте пароль длиной от 15 до 128 символов. Можно использовать любые символы и пробелы.': 'Use a password that is 15 to 128 characters long. Any characters and spaces are allowed.', 'Только вы управляете доступом к аккаунту': 'Only you control access to this account',
-  'Завершить все активные сессии?': 'End all active sessions?', 'При выборе «Да» все устройства, включая текущий браузер, выйдут из аккаунта. При выборе «Нет» они останутся подключёнными.': 'Choose “Yes” to sign out all devices, including this browser. Choose “No” to keep them connected.', 'Нет, оставить': 'No, keep sessions', 'Да, завершить': 'Yes, sign out', 'Сохраняем…': 'Saving…',
+  'Завершить все активные сессии?': 'End all active sessions?', 'При выборе «Да» все устройства, включая текущий браузер, выйдут из аккаунта. При выборе «Нет» они останутся подключёнными.': 'Choose “Yes” to sign out all devices, including this browser. Choose “No” to keep them connected.', 'Нет': 'No', 'Да': 'Yes', 'Сохраняем…': 'Saving…',
   'Я': 'Me', 'Разделы': 'Sections',
   'Слишком много попыток. Попробуйте позже.': 'Too many attempts. Try again later.', 'Неверный пароль. Проверьте ввод и попробуйте ещё раз.': 'Incorrect password. Check it and try again.',
   'Текущий пароль указан неверно.': 'The current password is incorrect.', 'Новый пароль должен содержать от 15 до 128 символов.': 'The new password must be 15 to 128 characters long.',
