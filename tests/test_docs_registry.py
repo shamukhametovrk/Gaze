@@ -48,9 +48,12 @@ def test_developer_registers_match_spec_and_each_other():
     pages = render()
     requirements = definitions([ROOT / "srs.md"], pages)
     scenarios = definitions((ROOT / "use_cases").glob("*.md"), pages)
-    expected = {f"FR-{i:03}" for i in range(1, 79) if i not in (7, 75)}
-    for prefix, total in (("DR", 10), ("IR", 7), ("QR", 5)):
+    expected = {f"FR-{i:03}" for i in range(1, 116) if i not in (7, 11, 75)}
+    assert "FR-011" not in requirements
+    for prefix, total in (("DR", 16), ("IR", 14), ("QR", 6)):
         expected.update(f"{prefix}-{i:03}" for i in range(1, total + 1))
+    expected.remove("DR-015")
+    assert "DR-015" not in requirements
     assert expected <= requirements.keys()
     for field in ("Источник", "Статус реализации", "Связанные тесты", "Код"):
         assert pages["srs.md"].count(f"| {field} |") == len(requirements)
