@@ -1,20 +1,17 @@
-"""Encrypted, self-validating Gaze backup container.
+"""Self-validating Gaze backups, including encrypted legacy archives.
 
-This module deliberately leaves database-specific snapshot and restore operations to
-the deploy layer. Its snapshot callback must write a complete SQLite snapshot and a
-ClickHouse native BACKUP into the supplied staging directory.
+Database snapshot and restore operations are provided by the deploy layer.
 """
 from __future__ import annotations
 
 import hashlib
+import errno
 import json
 import os
 import shutil
 import sqlite3
-import struct
 import tempfile
 import zipfile
-import zlib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Callable, Any
@@ -23,12 +20,13 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 MAGIC = b"GAZEBK01"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 _SALT_SIZE = 16
 _NONCE_SIZE = 12
 _MAX_ARCHIVE_SIZE = 20 * 1024 * 1024 * 1024
 _MAX_UNCOMPRESSED_SIZE = 40 * 1024 * 1024 * 1024
 _MAX_ENTRIES = 100_000
+_MAX_MANIFEST_SIZE = 1024 * 1024
 
 
 class BackupError(ValueError):
@@ -51,7 +49,7 @@ def _files(root: Path) -> list[Path]:
     return sorted(result, key=lambda p: p.relative_to(root).as_posix())
 
 
-def _make_archive(root: Path, metadata: dict[str, Any]) -> Path:
+def _make_archive(root: Path, metadata: dict[str, Any], *, format_version: int = FORMAT_VERSION) -> Path:
     files = _files(root)
     if not files:
         raise BackupError("Snapshot is empty")
@@ -62,7 +60,7 @@ def _make_archive(root: Path, metadata: dict[str, Any]) -> Path:
         raise BackupError("Backup metadata must include Gaze and both schema versions")
     manifest = {
         "format": "gaze-backup",
-        "format_version": FORMAT_VERSION,
+        "format_version": format_version,
         "metadata": metadata,
         "files": {
             p.relative_to(root).as_posix(): {
@@ -86,6 +84,27 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _publish_new(staged: Path, target: Path) -> None:
+    if os.name == "nt":
+        # Windows rename fails when the destination already exists.
+        os.rename(staged, target)
+        return
+    try:
+        os.link(staged, target)
+    except OSError as exc:
+        if exc.errno not in {errno.EPERM, errno.EOPNOTSUPP, errno.ENOSYS}:
+            raise
+        # Some filesystems lack hard links. Linux supports no-replace rename.
+        import ctypes
+        libc = ctypes.CDLL(None, use_errno=True)
+        rename = getattr(libc, "renameat2", None)
+        if rename is None:
+            raise exc
+        if rename(-100, os.fsencode(staged), -100, os.fsencode(target), 1) != 0:
+            error = ctypes.get_errno()
+            raise OSError(error, os.strerror(error), str(target)) from exc
 
 
 def _encrypt_file(source: Path, target: Path, password: str, salt: bytes, nonce: bytes) -> None:
@@ -130,7 +149,7 @@ def _decrypt_file(source: Path, target: Path, password: str) -> None:
             output.write(decryptor.finalize())
 
 
-def create_backup(
+def _create_legacy_backup(
     destination: str | Path,
     password: str,
     *,
@@ -159,7 +178,7 @@ def create_backup(
         finally:
             if was_running and resume:
                 resume()
-        payload = _make_archive(root, metadata)
+        payload = _make_archive(root, metadata, format_version=1)
         salt, nonce = os.urandom(_SALT_SIZE), os.urandom(_NONCE_SIZE)
         temp_target = target.with_name(target.name + f".{os.urandom(6).hex()}.tmp")
         try:
@@ -172,6 +191,47 @@ def create_backup(
         except Exception:
             temp_target.unlink(missing_ok=True)
             raise
+    return target
+
+
+def create_backup(
+    destination: str | Path, *, snapshot: Callable[[Path], None], metadata: dict[str, Any],
+    pause: Callable[[], bool] | None = None, resume: Callable[[], None] | None = None,
+) -> Path:
+    """Create and verify an unencrypted archive after resuming the service."""
+    target = Path(destination).expanduser().absolute()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() or target.is_symlink():
+        raise BackupError("Backup destination already exists")
+    with tempfile.TemporaryDirectory(prefix="gaze-backup-") as temp_name:
+        root = Path(temp_name) / "snapshot"
+        root.mkdir()
+        running = pause() if pause else False
+        try:
+            snapshot(root)
+        finally:
+            if running and resume:
+                resume()
+        payload = _make_archive(root, metadata)
+        staged = target.with_name(target.name + "." + os.urandom(8).hex() + ".tmp")
+        try:
+            fd = os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with payload.open("rb") as source, os.fdopen(fd, "wb") as output:
+                shutil.copyfileobj(source, output, 1024 * 1024)
+                output.flush()
+                os.fsync(output.fileno())
+            with inspect_backup(staged) as checked:
+                if checked.metadata != metadata:
+                    raise BackupError("Backup metadata verification failed")
+            # Publish without replacing a file created after the initial check.
+            try:
+                _publish_new(staged, target)
+            except FileExistsError as exc:
+                raise BackupError("Backup destination already exists") from exc
+            except OSError as exc:
+                raise BackupError(f"Cannot publish backup without overwriting: {exc}") from exc
+        finally:
+            staged.unlink(missing_ok=True)
     return target
 
 
@@ -191,18 +251,29 @@ class BackupArchive:
         self.close()
 
 
-def inspect_backup(path: str | Path, password: str) -> BackupArchive:
-    """Decrypt and validate all archive sections without modifying live data."""
+def is_encrypted_backup(path: str | Path) -> bool:
+    with Path(path).open("rb") as source:
+        return source.read(len(MAGIC)) == MAGIC
+
+
+def inspect_backup(path: str | Path, password: str | None = None) -> BackupArchive:
+    """Validate a new archive or decrypt and validate a legacy archive."""
     source = Path(path)
     temp = None
     try:
         size = source.stat().st_size
-        if size < len(MAGIC) + _SALT_SIZE + _NONCE_SIZE + 16 or size > _MAX_ARCHIVE_SIZE:
+        if size < 4 or size > _MAX_ARCHIVE_SIZE:
             raise BackupError("Backup file has an invalid size")
         temp = tempfile.TemporaryDirectory(prefix="gaze-restore-")
         root = Path(temp.name)
-        archive_file = root / "payload.zip"
-        _decrypt_file(source, archive_file, password)
+        encrypted = is_encrypted_backup(source)
+        if encrypted:
+            if password is None:
+                raise BackupError("Legacy backup requires a password")
+            archive_file = root / "payload.zip"
+            _decrypt_file(source, archive_file, password)
+        else:
+            archive_file = source
     except BackupError:
         if temp is not None:
             temp.cleanup()
@@ -231,8 +302,10 @@ def inspect_backup(path: str | Path, password: str) -> BackupArchive:
                     raise BackupError("Backup section is too large")
             if "manifest.json" not in zf.namelist():
                 raise BackupError("Backup manifest is missing")
+            if zf.getinfo("manifest.json").file_size > _MAX_MANIFEST_SIZE:
+                raise BackupError("Backup manifest is too large")
             manifest = json.loads(zf.read("manifest.json"))
-            if manifest.get("format") != "gaze-backup" or manifest.get("format_version") != FORMAT_VERSION:
+            if manifest.get("format") != "gaze-backup" or manifest.get("format_version") not in (1, FORMAT_VERSION):
                 raise BackupError("Unsupported backup format version")
             expected = manifest.get("files")
             if not isinstance(expected, dict) or set(expected) != set(zf.namelist()) - {"manifest.json"}:
@@ -265,15 +338,22 @@ def inspect_backup(path: str | Path, password: str) -> BackupArchive:
             finally:
                 db.close()
         clickhouse_archives = [p for p in root.rglob("*.zip") if "clickhouse" in p.parts]
-        if not clickhouse_archives:
+        history = root / "history" / "activity.parquet"
+        if manifest["format_version"] == 2:
+            if not history.is_file():
+                raise BackupError("Backup is missing a Parquet history section")
+            from .backup_history import validate_history
+            validate_history(history, manifest.get("metadata", {}).get("history_schema_version"))
+        elif not clickhouse_archives:
             raise BackupError("Backup is missing the ClickHouse native backup")
         for ch_archive in clickhouse_archives:
             try:
                 with zipfile.ZipFile(ch_archive) as ch_zip:
-                    if ch_zip.testzip() is not None:
-                        raise BackupError(f"ClickHouse backup failed integrity check: {ch_archive.name}")
+                    members = ch_zip.infolist()
+                    if len(members) > _MAX_ENTRIES or sum(i.file_size for i in members) > _MAX_UNCOMPRESSED_SIZE:
+                        raise BackupError("ClickHouse backup exceeds supported size")
                     # Force reading every member so unreadable sections fail before restore.
-                    for info in ch_zip.infolist():
+                    for info in members:
                         with ch_zip.open(info) as member:
                             while member.read(1024 * 1024):
                                 pass
@@ -287,7 +367,8 @@ def inspect_backup(path: str | Path, password: str) -> BackupArchive:
         required = {"gaze_version", "sqlite_schema_version", "clickhouse_schema_version"}
         if not required.issubset(metadata):
             raise BackupError("Backup metadata is missing required version information")
-        archive_file.unlink(missing_ok=True)
+        if encrypted:
+            archive_file.unlink(missing_ok=True)
         return BackupArchive(root=root, metadata=metadata, _temporary=temp)
     except Exception as exc:
         temp.cleanup()

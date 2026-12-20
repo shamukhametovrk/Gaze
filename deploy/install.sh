@@ -42,8 +42,8 @@ if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
     else die "Python venv support is required (install the python3-venv package)."; fi
     "$PYTHON" -m venv "$ROOT/.venv"
   fi
-  "$ROOT/.venv/bin/python" -m pip --disable-pip-version-check install 'cryptography>=43,<47'
 fi
+"$ROOT/.venv/bin/python" -m pip --disable-pip-version-check install 'cryptography>=43,<47' 'pyarrow>=14,<20'
 tmp="$(mktemp -d)"
 bootstrap_password_used=0
 cleanup() {
@@ -151,7 +151,7 @@ PY
     "CLICKHOUSE_IMAGE=$db_image" \
     'COOKIE_SECURE=true' \
     'COOKIE_NAME=gaze_session' \
-    'COOKIE_PATH=/api/v1' \
+    'COOKIE_PATH=/api' \
     'CLICKHOUSE_DB=gaze' \
     'CLICKHOUSE_USER=default' \
     'CLICKHOUSE_PASSWORD=' \

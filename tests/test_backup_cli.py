@@ -11,7 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from deploy import backup_cli
-from deploy.backup import create_backup
+from deploy.backup import _create_legacy_backup as create_backup
+from deploy.backup_history import FIELDS
 
 
 def _environment(monkeypatch, tmp_path):
@@ -39,12 +40,13 @@ def _snapshots(monkeypatch):
             db.execute("CREATE TABLE owner_account (id INTEGER)")
 
     def native_backup(path):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
         path.parent.mkdir(parents=True, exist_ok=True)
-        with zipfile.ZipFile(path, "w") as archive:
-            archive.writestr("metadata.json", "{}")
+        pq.write_table(pa.table({name: pa.array([], type=pa.timestamp('us', tz='UTC') if name.endswith('_at') else pa.string()) for name in FIELDS}), path)
 
     monkeypatch.setattr(backup_cli, "_sqlite_snapshot", sqlite_snapshot)
-    monkeypatch.setattr(backup_cli, "_native_backup", native_backup)
+    monkeypatch.setattr(backup_cli, "_parquet_backup", native_backup)
     monkeypatch.setattr(backup_cli, "_wait_clickhouse", lambda: None)
 
 
@@ -64,7 +66,7 @@ def test_running_api_resumes_before_encryption(monkeypatch, tmp_path):
 
     monkeypatch.setattr(backup_cli, "_services", lambda: set(services))
     monkeypatch.setattr(backup_cli, "_compose", compose)
-    result = backup_cli.create_managed_backup(tmp_path / "saved.gazebak", "correct horse battery")
+    result = backup_cli.create_managed_backup(tmp_path / "saved.gazebak")
     assert result.is_file()
     assert ("stop", "-t", "30", "api") in calls
     assert ("up", "-d", "api") in calls
@@ -85,11 +87,33 @@ def test_failed_snapshot_restarts_api(monkeypatch, tmp_path):
 
     monkeypatch.setattr(backup_cli, "_services", lambda: set(services))
     monkeypatch.setattr(backup_cli, "_compose", compose)
-    monkeypatch.setattr(backup_cli, "_native_backup", lambda _: (_ for _ in ()).throw(RuntimeError("snapshot failed")))
+    monkeypatch.setattr(backup_cli, "_parquet_backup", lambda _: (_ for _ in ()).throw(RuntimeError("snapshot failed")))
     with pytest.raises(RuntimeError, match="snapshot failed"):
-        backup_cli.create_managed_backup(tmp_path / "failed.gazebak", "correct horse battery")
+        backup_cli.create_managed_backup(tmp_path / "failed.gazebak")
     assert "api" in services
     assert not (tmp_path / "failed.gazebak").exists()
+
+
+@pytest.mark.parametrize("initial", [set(), {"clickhouse"}])
+def test_backup_preserves_stopped_services(monkeypatch, tmp_path, initial):
+    _environment(monkeypatch, tmp_path)
+    _snapshots(monkeypatch)
+    services = set(initial)
+    calls = []
+
+    def compose(*args, **_kwargs):
+        calls.append(args)
+        if args[:2] == ("up", "-d"):
+            services.update(args[2:])
+        elif args[:1] == ("stop",):
+            services.difference_update(args[1:])
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(backup_cli, "_services", lambda: set(services))
+    monkeypatch.setattr(backup_cli, "_compose", compose)
+    backup_cli.create_managed_backup(tmp_path / "saved.gazebak")
+    assert services == initial
+    assert not any("api" in call for call in calls)
 
 
 def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path):
@@ -99,6 +123,7 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
         "GAZE_AUTH_STORAGE": str(data / "auth"),
         "GAZE_CLICKHOUSE_STORAGE": str(data / "clickhouse"),
         "CLICKHOUSE_PASSWORD": "current-internal-password",
+        "COOKIE_SECURE": "true", "COOKIE_PATH": "/api",
         "GAZE_API_IMAGE": "local-api", "CLICKHOUSE_IMAGE": "local-clickhouse",
         "GAZE_VERSION": "0.5.0", "GAZE_SCHEMA_VERSION": "1",
     }
@@ -124,9 +149,10 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
             archive.writestr("metadata.json", "{}")
 
     metadata = {
-        "gaze_version": "0.4.0", "sqlite_schema_version": 1,
+        "gaze_version": "0.4.0", "sqlite_schema_version": 3,
         "clickhouse_schema_version": 1,
-        "config": {"API_PORT": "9999", "CLICKHOUSE_PASSWORD": "old-password", "COOKIE_SECURE": "true",
+        "config": {"API_PORT": "9999", "CLICKHOUSE_PASSWORD": "old-password", "COOKIE_SECURE": "false",
+                   "COOKIE_PATH": "/",
                    "GAZE_API_IMAGE": "old-api", "CLICKHOUSE_IMAGE": "old-clickhouse",
                    "GAZE_VERSION": "0.4.0", "GAZE_SCHEMA_VERSION": "0"},
     }
@@ -138,6 +164,7 @@ def test_restore_preserves_local_port_and_revokes_sessions(monkeypatch, tmp_path
     assert saved_config[0]["API_PORT"] == "18080"
     assert saved_config[0]["CLICKHOUSE_PASSWORD"] == "current-internal-password"
     assert saved_config[0]["COOKIE_SECURE"] == "true"
+    assert saved_config[0]["COOKIE_PATH"] == "/api"
     for key in ("GAZE_API_IMAGE", "CLICKHOUSE_IMAGE", "GAZE_VERSION", "GAZE_SCHEMA_VERSION"):
         assert saved_config[0][key] == current[key]
     assert queries[0] == "DROP DATABASE IF EXISTS gaze"
@@ -165,7 +192,7 @@ def test_restore_holds_maintenance_through_snapshot_health_and_rollback(monkeypa
         calls.append(("snapshot",))
         return data / "safety.gazebak"
 
-    def restore_data(path, password, **kwargs):
+    def restore_data(path, password=None, **kwargs):
         assert marker.exists()
         calls.append(("restore", path, kwargs))
 
@@ -176,7 +203,9 @@ def test_restore_holds_maintenance_through_snapshot_health_and_rollback(monkeypa
         return (not failed, "test failure" if failed else "")
 
     metadata = {"sqlite_schema_version": 1, "clickhouse_schema_version": 1}
-    monkeypatch.setattr(backup_cli, "inspect_backup", lambda *a: nullcontext(SimpleNamespace(metadata=metadata)))
+    monkeypatch.setattr(backup_cli, "inspect_backup", lambda *a: nullcontext(SimpleNamespace(root=tmp_path, metadata=metadata)))
+    monkeypatch.setattr(backup_cli, "is_encrypted_backup", lambda *_: False)
+    monkeypatch.setattr(backup_cli, "prepare_archive", lambda *_: None)
     monkeypatch.setattr(backup_cli.getpass, "getpass", lambda *_: "correct horse battery")
     monkeypatch.setattr("builtins.input", lambda *_: "RESTORE")
     monkeypatch.setattr(backup_cli, "_services", lambda: {"api", "clickhouse"})
@@ -184,6 +213,7 @@ def test_restore_holds_maintenance_through_snapshot_health_and_rollback(monkeypa
     monkeypatch.setattr(backup_cli, "_compose", compose)
     monkeypatch.setattr(backup_cli, "create_managed_backup", snapshot)
     monkeypatch.setattr(backup_cli, "restore_data_from_backup", restore_data)
+    monkeypatch.setattr(backup_cli, "_restore_data", lambda root, metadata, **kwargs: restore_data(root, **kwargs))
     monkeypatch.setattr(backup_cli.gaze, "health", health)
     if fail_health:
         with pytest.raises(backup_cli.BackupError, match="health checks"):

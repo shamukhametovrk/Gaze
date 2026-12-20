@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from deploy.backup import BackupError, create_backup, inspect_backup
+from deploy.backup import BackupError, _create_legacy_backup as create_backup, inspect_backup
 
 
 def _snapshot(root: Path) -> None:

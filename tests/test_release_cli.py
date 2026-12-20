@@ -51,16 +51,15 @@ def setup_cli(monkeypatch, tmp_path, *, running=True, health=(True, ""), deploy_
     monkeypatch.setattr(release_cli, "activate_management_bundle", lambda work, root: events.append(("activate", work)))
     monkeypatch.setattr(release_cli, "restore_management_bundle", lambda work, root: events.append(("restore_bundle", work)))
     monkeypatch.setattr(release_cli, "_image_pull", lambda image: events.append(("pull", image)))
-    monkeypatch.setattr(release_cli.getpass, "getpass", lambda prompt: "s" * 20)
     return values, events
 
 
 def backup_module(monkeypatch, events, *, restore_error=None):
     module = types.ModuleType("deploy.backup_cli")
-    def create(path, password):
-        events.append(("backup", Path(path), password))
+    def create(path, **kwargs):
+        events.append(("backup", Path(path), kwargs))
         return Path(path)
-    def restore(path, password, *, safety_backup=True, invalidate_sessions=True):
+    def restore(path, password=None, *, safety_backup=True, invalidate_sessions=True):
         events.append(("restore", Path(path), password, safety_backup, invalidate_sessions))
         if restore_error:
             raise RuntimeError(restore_error)
@@ -99,6 +98,8 @@ def test_management_bundle_is_staged_and_can_be_rolled_back(tmp_path):
     (root / "deploy/gaze.py").write_text("old cli")
     (root / "docker-compose.yml").write_text("old compose")
     names = ["deploy/gaze", "deploy/gaze.py", "deploy/images.py", "deploy/release.py", "deploy/release_cli.py",
+                 "deploy/backup.py", "deploy/backup_history.py", "deploy/backup_migrations.py",
+                 "deploy/backup_state.py", "deploy/backup_schedule.py",
                  "deploy/backup_cli.py", "deploy/backup_disk.xml", "deploy/VERSION",
                  "docker-compose.yml"]
     work = release_cli.stage_management_bundle(make_bundle({name: "new" for name in names}), root)
@@ -145,7 +146,7 @@ def test_update_drains_before_snapshot_and_gates_until_health(monkeypatch, tmp_p
     marker = tmp_path / "auth" / ".maintenance"
     checks = []
 
-    def snapshot(*args):
+    def snapshot(*args, **kwargs):
         checks.append(("snapshot", marker.exists()))
         if backup_error:
             raise OSError("snapshot failed")
@@ -160,7 +161,7 @@ def test_update_drains_before_snapshot_and_gates_until_health(monkeypatch, tmp_p
         with pytest.raises(SystemExit):
             release_cli.update([])
         assert values["GAZE_VERSION"] == "1.1.0"
-        assert checks == [("snapshot", True)]
+        assert checks == [("snapshot", True), ("health", True)]
     else:
         release_cli.update([])
         assert checks == [("snapshot", True), ("health", True)]
@@ -168,3 +169,17 @@ def test_update_drains_before_snapshot_and_gates_until_health(monkeypatch, tmp_p
     assert calls[0] == ("stop", "-t", "30", "api")
     assert calls[1][0] == "up"
     assert not marker.exists()
+
+
+def test_snapshot_failure_keeps_gate_if_api_cannot_recover(monkeypatch, tmp_path):
+    values, events = setup_cli(monkeypatch, tmp_path, health=(False, "unavailable"))
+    backup_module(monkeypatch, events)
+
+    def fail_snapshot(*args):
+        raise OSError("snapshot failed")
+
+    monkeypatch.setattr(sys.modules["deploy.backup_cli"], "create_managed_backup", fail_snapshot)
+    with pytest.raises(SystemExit):
+        release_cli.update([])
+    assert values["GAZE_VERSION"] == "1.1.0"
+    assert (tmp_path / "auth" / ".maintenance").exists()

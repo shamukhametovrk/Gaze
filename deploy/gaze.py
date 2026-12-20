@@ -107,8 +107,11 @@ def health(p: int, timeout: float = 60) -> tuple[bool, str]:
     last = "web interface did not respond"
     while time.monotonic() < deadline:
         for path in ("/", "/api/v1/health"):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False, last
             try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{p}{path}", timeout=2) as res:
+                with urllib.request.urlopen(f"http://127.0.0.1:{p}{path}", timeout=min(2, remaining)) as res:
                     if res.status >= 400:
                         last = f"{path} returned HTTP {res.status}"
                         break
@@ -117,7 +120,7 @@ def health(p: int, timeout: float = 60) -> tuple[bool, str]:
                 break
         else:
             return True, ""
-        time.sleep(1)
+        time.sleep(min(1, max(0, deadline - time.monotonic())))
     return False, last
 
 
@@ -144,26 +147,39 @@ def start() -> None:
             fail(f"Components already run, health check failed: {detail}")
         print(f"Gaze is already running at http://127.0.0.1:{port()}.")
         return
-    result = compose("up", "-d", "--no-build", check=False)
-    if result.returncode:
-        fail((result.stderr or result.stdout).strip())
-    if running_components() != {"api", "clickhouse"}:
-        compose("stop", check=False)
-        fail("Start failed: not all server components are running.")
-    ok, detail = health(port())
-    if not ok:
-        compose("stop", check=False)
-        services = compose("ps", "--status", "running", "--services", check=False).stdout.strip()
-        fail(f"Start failed ({detail}); remaining running components: {services or 'none'}.")
+    try:
+        result = compose("up", "-d", "--no-build", check=False)
+        if result.returncode:
+            raise RuntimeError((result.stderr or result.stdout).strip() or "Compose failed")
+        if running_components() != {"api", "clickhouse"}:
+            raise RuntimeError("Not all server components are running")
+        ok, detail = health(port())
+        if not ok:
+            raise RuntimeError(detail)
+    except (RuntimeError, SystemExit) as exc:
+        current = compose("ps", "--status", "running", "--services", check=False)
+        started = set(current.stdout.split()) - components if not current.returncode else {"api", "clickhouse"} - components
+        if started:
+            compose("stop", *sorted(started), check=False)
+        remaining = compose("ps", "--status", "running", "--services", check=False)
+        names = "unknown" if remaining.returncode else (remaining.stdout.strip() or "none")
+        fail(f"Start failed ({exc}); remaining running components: {names}.")
     print(f"Gaze is running at http://127.0.0.1:{port()}.")
 
 
 def stop() -> None:
+    if not running_components():
+        print("Gaze is already stopped; data and configuration are preserved.")
+        return
     result = compose("stop", check=False)
     remaining = compose("ps", "--status", "running", "--services", check=False)
     names = remaining.stdout.strip()
-    if result.returncode or names:
+    if remaining.returncode:
+        fail(f"Cannot verify stopped components: {remaining.stderr.strip()}")
+    if names:
         fail(f"Could not stop all components. Still running: {names or result.stderr.strip()}")
+    if result.returncode:
+        fail(f"Stop failed: {result.stderr.strip()}")
     print("Gaze is stopped; data and configuration are preserved.")
 
 
@@ -194,21 +210,26 @@ def port_change() -> None:
     was_running = running()
     values = config()
     values["API_PORT"] = str(new)
-    save_config(values)
     try:
+        save_config(values)
         if was_running:
-            compose("up", "-d", "--no-build", "--force-recreate")
+            result = compose("up", "-d", "--no-build", "--force-recreate", check=False)
+            if result.returncode:
+                raise RuntimeError((result.stderr or result.stdout).strip() or "Compose failed")
             ok, detail = health(new)
             if not ok:
                 raise RuntimeError(detail)
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         values["API_PORT"] = str(old)
-        save_config(values)
-        if was_running:
-            compose("up", "-d", "--no-build", "--force-recreate", check=False)
-            reverted, why = health(old)
-        else:
-            reverted, why = True, ""
+        try:
+            save_config(values)
+            result = compose("up", "-d", "--no-build", "--force-recreate", check=False)
+            if result.returncode:
+                reverted, why = False, (result.stderr or result.stdout).strip()
+            else:
+                reverted, why = health(old)
+        except (Exception, SystemExit) as rollback_error:
+            reverted, why = False, str(rollback_error)
         fail(f"Port change failed ({exc}); rollback {'succeeded' if reverted else 'failed: ' + why}.")
     print(f"Gaze is available at http://127.0.0.1:{new}. Update your reverse proxy to use this port.")
 
@@ -246,12 +267,20 @@ HELP = """Usage: gaze <command>
   start | stop    Start or stop the server
   port            Change the loopback port
   reset-password  Set a new owner password (hidden input)
-  backup [PATH]   Create an encrypted backup
-  restore PATH    Restore from an encrypted backup
+  backup [PATH]   Create a verified backup
+  backup status   Show the last backup attempt
+  backup schedule enable [HH:MM] [TIMEZONE] [KEEP] [DIRECTORY] | disable
+  restore PATH    Restore a backup
   update          Install the latest compatible release
   help [COMMAND]  Show command help
   uninstall       Remove application while preserving data
   destroy         Remove the application and all local Gaze data
+
+Examples
+  gaze status
+  gaze backup /mnt/backups/gaze.backup
+  gaze help port
+Use gaze help <command> for syntax and parameters.
 """
 
 
@@ -265,6 +294,8 @@ def uninstall() -> None:
         print("Cancelled; no changes made.")
         return
     safe_deletion_paths()
+    from deploy.backup_schedule import remove_units
+    remove_units()
     stop()
     down = compose("down", "--remove-orphans", check=False)
     if down.returncode:
@@ -283,6 +314,8 @@ def destroy() -> None:
         print("Cancelled; no changes made.")
         return
     safe_deletion_paths()
+    from deploy.backup_schedule import remove_units
+    remove_units()
     current_api = config().get("GAZE_API_IMAGE", "")
     # Stop failure aborts before any files are removed.
     stop()
@@ -319,14 +352,14 @@ def safe_deletion_paths() -> None:
 
 def main(argv: list[str] | None = None) -> None:
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or args[0] in {"help", "--help", "-h"}:
+    if not args or args[0] in {"--help", "-h"} or args == ["help"]:
         print(HELP)
         return
     command = args.pop(0)
     # Keep state-changing commands from racing over the same containers and
     # databases (especially backup, restore, update, and port changes).
     lock_file = None
-    if command not in {"help", "status"} and os.name == "posix":
+    if command not in {"help", "status"} and not (command == "backup" and args == ["status"]) and os.name == "posix":
         import fcntl
 
         CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -334,6 +367,10 @@ def main(argv: list[str] | None = None) -> None:
         try:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
+            if command == "backup" and (not args or args[0] not in {"status", "schedule"}):
+                from deploy.backup_state import record
+                record("automatic" if args == ["run"] else "manual",
+                       error="Another Gaze management operation is running")
             fail("Another Gaze management operation is running.")
     if command == "status" and not args: status()
     elif command == "start" and not args: start()
@@ -345,11 +382,19 @@ def main(argv: list[str] | None = None) -> None:
     elif command == "backup":
         sys.path.insert(0, str(ROOT))
         from deploy.backup_cli import backup
-        backup(args)
+        from deploy.backup import BackupError
+        try:
+            backup(args)
+        except (BackupError, OSError) as exc:
+            fail(str(exc))
     elif command == "restore":
         sys.path.insert(0, str(ROOT))
         from deploy.backup_cli import restore
-        restore(args)
+        from deploy.backup import BackupError
+        try:
+            restore(args)
+        except (BackupError, OSError) as exc:
+            fail(str(exc))
     elif command == "update":
         sys.path.insert(0, str(ROOT))
         from deploy.release_cli import update
@@ -361,8 +406,8 @@ def main(argv: list[str] | None = None) -> None:
             "stop": "gaze stop — stop all components while retaining data",
             "port": "gaze port — interactively change the loopback port and verify or roll back",
             "reset-password": "gaze reset-password — set an owner password using hidden input",
-            "backup": "gaze backup [PATH] — create and verify an encrypted full backup",
-            "restore": "gaze restore PATH — restore from an encrypted full backup",
+            "backup": "gaze backup [PATH] — create and verify a backup. Use 'gaze backup status' or 'gaze backup schedule enable [HH:MM] [TIMEZONE] [KEEP] [DIRECTORY]'.",
+            "restore": "gaze restore PATH — restore a backup. A password is requested only for legacy encrypted archives.",
             "update": "gaze update — update to a compatible stable release",
             "uninstall": "gaze uninstall — remove containers and app while preserving data",
             "destroy": "gaze destroy — permanently remove app and local data after confirmation",
@@ -370,6 +415,8 @@ def main(argv: list[str] | None = None) -> None:
         }
         if args[0] not in details: fail(f"Unknown command {args[0]!r}. Run 'gaze help'.")
         print(details[args[0]])
+        if args[0] not in {"backup", "restore"}:
+            print(f"Example: gaze {args[0]}")
     else:
         fail(f"Unknown or invalid command {command!r}. Run 'gaze help'.")
 

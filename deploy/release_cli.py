@@ -1,10 +1,11 @@
 """Apply a validated, digest-pinned stable Gaze release with rollback."""
 from __future__ import annotations
 
-import getpass
+import importlib.util
 import os
 import shutil
 import sys
+import subprocess
 import tarfile
 import tempfile
 from datetime import datetime, timezone
@@ -59,6 +60,9 @@ def stage_management_bundle(payload: bytes, root: Path) -> Path:
                     extracted / "deploy/images.py", extracted / "deploy/release.py",
                     extracted / "deploy/release_cli.py",
                     extracted / "deploy/backup_cli.py", extracted / "deploy/backup_disk.xml",
+                    extracted / "deploy/backup.py", extracted / "deploy/backup_history.py",
+                    extracted / "deploy/backup_migrations.py", extracted / "deploy/backup_state.py",
+                    extracted / "deploy/backup_schedule.py",
                     extracted / "deploy/VERSION",
                     extracted / "docker-compose.yml")
         if not all(path.is_file() for path in required):
@@ -131,13 +135,13 @@ def update(args: list[str]) -> None:
         shutil.rmtree(bundle_work, ignore_errors=True)
         lifecycle.fail(f"Could not stage release images; installation was not changed: {exc}")
 
-    password = getpass.getpass("Backup password (15–128 characters): ")
-    if not 15 <= len(password) <= 128:
-        shutil.rmtree(bundle_work, ignore_errors=True)
-        lifecycle.fail("Backup password must contain 15 to 128 characters; installation was not changed.")
-    if getpass.getpass("Confirm backup password: ") != password:
-        shutil.rmtree(bundle_work, ignore_errors=True)
-        lifecycle.fail("Backup passwords do not match; installation was not changed.")
+    if importlib.util.find_spec("pyarrow") is None:
+        try:
+            subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "install",
+                            "pyarrow>=14,<20"], check=True, timeout=600)
+        except (OSError, subprocess.SubprocessError) as exc:
+            shutil.rmtree(bundle_work, ignore_errors=True)
+            lifecycle.fail(f"Could not install Parquet support; installation was not changed: {exc}")
 
     was_running = lifecycle.running()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -146,11 +150,14 @@ def update(args: list[str]) -> None:
     with lifecycle.maintenance(was_running) as marker:
         try:
             from deploy.backup_cli import create_managed_backup
-            create_managed_backup(backup_path, password)
+            create_managed_backup(backup_path, kind="update")
         except Exception as exc:
             shutil.rmtree(bundle_work, ignore_errors=True)
             if was_running:
                 lifecycle.compose("up", "-d", "api")
+                healthy, detail = lifecycle.health(lifecycle.port())
+                if not healthy:
+                    lifecycle.fail(f"Backup failed and API did not recover: {detail}. Maintenance remains active.")
             marker.unlink()
             lifecycle.fail(f"Could not create and verify the pre-update backup; installation was not changed: {exc}")
 
@@ -189,7 +196,7 @@ def update(args: list[str]) -> None:
                     restore_management_bundle(bundle_work, lifecycle.ROOT)
                     if candidate_started:
                         from deploy.backup_cli import restore_data_from_backup
-                        restore_data_from_backup(backup_path, password, safety_backup=False,
+                        restore_data_from_backup(backup_path, safety_backup=False,
                                                  invalidate_sessions=False)
                     # Previously installed images remain cached even if candidate
                     # tags were pulled; restoring the old references uses them.
@@ -204,7 +211,7 @@ def update(args: list[str]) -> None:
                     rollback_detail = "previous version restored" + (" with prior data" if candidate_started else "; data was unchanged")
                 except Exception as restore_exc:
                     rollback_detail = f"rollback failed: {restore_exc}"
-            lifecycle.fail(f"Update failed: {exc}; {rollback_detail}. Encrypted backup: {backup_path}")
+            lifecycle.fail(f"Update failed: {exc}; {rollback_detail}. Backup: {backup_path}")
 
     shutil.rmtree(bundle_work, ignore_errors=True)
-    print(f"Updated to {selection.version}. Encrypted backup: {backup_path}")
+    print(f"Updated to {selection.version}. Backup: {backup_path}")

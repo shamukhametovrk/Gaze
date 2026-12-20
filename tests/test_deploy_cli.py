@@ -80,3 +80,54 @@ def test_reset_password_handles_crlf_from_docker_compose(monkeypatch, tmp_path):
     cli.reset_password()
     assert verify_password(password, store.password_hash())
     assert not verify_password(password + "\r", store.password_hash())
+
+
+def test_port_change_rolls_back_after_compose_failure(monkeypatch, tmp_path, capsys):
+    cli = load_cli(monkeypatch, tmp_path)
+    cli.save_config({"API_PORT": "18080"})
+    monkeypatch.setattr(cli, "running", lambda: True)
+    monkeypatch.setattr("builtins.input", lambda _: "18081")
+    class Socket:
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def bind(self, address): pass
+    monkeypatch.setattr(cli.socket, "socket", Socket)
+    calls = []
+    def compose(*args, **kwargs):
+        calls.append(cli.config()["API_PORT"])
+        return subprocess.CompletedProcess(args, int(len(calls) == 1), "", "failed")
+    monkeypatch.setattr(cli, "compose", compose)
+    monkeypatch.setattr(cli, "health", lambda p: (p == 18080, ""))
+    with pytest.raises(SystemExit):
+        cli.port_change()
+    assert calls == ["18081", "18080"]
+    assert cli.config()["API_PORT"] == "18080"
+    assert "rollback succeeded" in capsys.readouterr().err
+
+
+def test_failed_start_stops_only_new_components(monkeypatch, tmp_path, capsys):
+    cli = load_cli(monkeypatch, tmp_path)
+    monkeypatch.setattr(cli, "running_components", lambda: {"clickhouse"})
+    calls = []
+    def compose(*args, **kwargs):
+        calls.append(args)
+        if args[0] == "up":
+            return subprocess.CompletedProcess(args, 1, "", "port occupied")
+        if args[0] == "ps":
+            return subprocess.CompletedProcess(args, 0, "api\nclickhouse\n" if len(calls) == 2 else "clickhouse\n", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(cli, "compose", compose)
+    with pytest.raises(SystemExit):
+        cli.start()
+    assert ("stop", "api") in calls
+    assert "clickhouse" in capsys.readouterr().err
+
+
+def test_help_command_does_not_change_state(monkeypatch, tmp_path, capsys):
+    cli = load_cli(monkeypatch, tmp_path)
+    cli.main(["help", "port"])
+    assert "Example: gaze port" in capsys.readouterr().out
+    assert not cli.CONFIG.exists()
+    with pytest.raises(SystemExit):
+        cli.main(["help", "unknown"])
+    assert "gaze help" in capsys.readouterr().err
