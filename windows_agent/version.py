@@ -1,6 +1,6 @@
 """Windows agent and local storage compatibility versions."""
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 LOCAL_DATA_FORMAT = 1
 API_VERSION_MIN = 1
 API_VERSION_MAX = 1

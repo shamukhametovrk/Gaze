@@ -20,9 +20,9 @@ The release manifest has this shape:
 
 ```json
 {
-  "version": "0.5.3",
-  "tag": "agent-v0.5.3",
-  "asset": "gaze-agent-0.5.3-windows-x64.zip",
+  "version": "0.5.4",
+  "tag": "agent-v0.5.4",
+  "asset": "gaze-agent-0.5.4-windows-x64.zip",
   "compatibility": {
     "api": { "min": 1, "max": 1 },
     "local_data_format": 1
