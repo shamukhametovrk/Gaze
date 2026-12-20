@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Activity, api, CollectorSession, errorText, isUnauthorized, Page, Source } from './api'
 import { Activity as ActivityIcon, ArrowDown, ArrowRight, Clock3, Eye, EyeOff, KeyRound, Laptop, LogOut, RefreshCw, Shield, Smartphone, Globe2, X } from 'lucide-react'
 import { formatDate, getLanguage, Language, localizeDOM, setLanguage } from './i18n'
+import { logoutWithDeadline } from './logout'
 
 type Tab = 'day' | 'history' | 'sessions' | 'security'
 const sourceNames: Record<Source, string> = { android: 'Android', browser_extension: 'Браузер', windows_agent: 'Windows' }
@@ -17,6 +18,7 @@ export default function App() {
   const [checking, setChecking] = useState(true)
   const [toast, setToast] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const leavingRef = useRef(false)
   const [loginBusy, setLoginBusy] = useState(false)
   const [language, setLanguageState] = useState<Language>(getLanguage)
   const languageRef = useRef(language)
@@ -51,14 +53,14 @@ export default function App() {
     finally { setLoginBusy(false) }
   }
   async function logout() {
+    if (leavingRef.current) return
+    leavingRef.current = true
     setLeaving(true)
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => controller.abort(), 3000)
-    try { await api.logout(controller.signal); setAuthenticated(false); setToast('Вы вышли из Gaze') }
+    try { await logoutWithDeadline(); setAuthenticated(false); setToast('Вы вышли из Gaze') }
     catch (e) {
       if (isUnauthorized(e)) { setAuthenticated(false); setToast('Вы вышли из Gaze') }
       else setToast('Ошибка подключения. Выход не подтверждён.')
-    } finally { clearTimeout(timer); setLeaving(false) }
+    } finally { leavingRef.current = false; setLeaving(false) }
   }
 
   if (checking || authenticated === null) return <div className="boot"><div className="brand-mark">g</div><span className="spinner" />Загружаем Gaze</div>

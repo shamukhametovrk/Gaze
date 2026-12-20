@@ -7,6 +7,27 @@ beforeEach(() => cleanup())
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 describe('Gaze web flow', () => {
+  it('keeps the session visible after an unconfirmed sign out and retries only on command', async () => {
+    let attempts = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'DELETE') {
+        attempts++
+        if (attempts === 1) throw new Error('offline')
+        return new Response(null, { status: 204 })
+      }
+      return ok({ items: [], next_cursor: null })
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Мой день' })
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Выход не подтверждён')
+    expect(screen.getByRole('heading', { name: 'Мой день' })).toBeInTheDocument()
+    expect(attempts).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Выйти' }))
+    await screen.findByRole('heading', { name: 'С возвращением' })
+    expect(attempts).toBe(2)
+  })
+
   it('allows retry after an incorrect password and then shows history filters', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(ok({ code: 'session_invalid', message: 'expired' }, 401))
