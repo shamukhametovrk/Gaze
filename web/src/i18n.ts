@@ -8,12 +8,10 @@ const ruToEn: Record<string, string> = {
   'История': 'History', 'Устройства': 'Devices', 'Безопасность': 'Security',
   'Мой аккаунт': 'My account', 'Личное пространство': 'Personal workspace', 'Выйти': 'Sign out', 'Выходим…': 'Signing out…',
   'История активности': 'Activity history', 'Ваши устройства': 'Your devices',
-  'ЗАЩИТА АККАУНТА': 'ACCOUNT SECURITY', 'ПОДКЛЮЧЁННЫЕ КЛИЕНТЫ': 'CONNECTED CLIENTS', 'ВАШ ЦИФРОВОЙ СЛЕД': 'YOUR DIGITAL FOOTPRINT',
   'Обновить': 'Refresh', 'Закрыть': 'Close', 'Показать пароль': 'Show password', 'Скрыть пароль': 'Hide password',
-  'ВАШЕ ЛИЧНОЕ ПРОСТРАНСТВО': 'YOUR PERSONAL SPACE', 'С возвращением': 'Welcome back',
+  'С возвращением': 'Welcome back',
   'Войдите, чтобы посмотреть историю активности и управлять устройствами.': 'Sign in to view your activity history and manage your devices.',
   'Пароль': 'Password', 'Введите пароль': 'Enter your password', 'Входим…': 'Signing in…', 'Войти в Gaze': 'Sign in to Gaze',
-  'Ваши данные защищены сквозной авторизацией': 'Your data is protected by secure authentication', 'Ваше время, в фокусе': 'Your time, in focus',
   'Временная зона:': 'Time zone:', 'Время показано в зоне': 'Times are shown in', 'Даты отображаются в зоне': 'Dates are shown in', 'Данные отображаются без изменений.': 'Activity data is shown as recorded.',
   'Посмотрите, чем вы занимались на своих устройствах.': 'See what you were doing across your devices.',
   'Параметры истории': 'History filters', 'Выберите период и настройте фильтры': 'Choose a period and set filters', 'Сбросить': 'Reset',
@@ -46,7 +44,9 @@ const ruToEn: Record<string, string> = {
   'Текущий пароль указан неверно.': 'The current password is incorrect.', 'Новый пароль должен содержать от 15 до 128 символов.': 'The new password must be 15 to 128 characters long.',
   'Новые пароли не совпадают.': 'The new passwords do not match.', 'Ошибка подключения': 'Connection error', 'Ошибка подключения. Выход не подтверждён.': 'Connection error. Sign out was not confirmed.',
   'Сессия уже завершена. Обновите список.': 'This session has ended. Refresh the list.', 'Сессия устройства завершена': 'Device session ended', 'Все сессии устройств завершены': 'All device sessions ended',
-  'Вы вошли в Gaze': 'You signed in to Gaze', 'Вы вышли из Gaze': 'You signed out of Gaze', 'Пароль изменён. Выполните вход снова.': 'Password changed. Sign in again.', 'Пароль успешно изменён.': 'Password changed successfully.',
+  'Переименовать': 'Rename', 'Имя сборщика': 'Collector name',
+  'Введите имя длиной до 80 символов': 'Enter a name of up to 80 characters', 'Имя уже используется': 'Name already in use',
+  'Вы вышли из Gaze': 'You signed out of Gaze', 'Пароль изменён. Выполните вход снова.': 'Password changed. Sign in again.', 'Пароль успешно изменён.': 'Password changed successfully.',
 }
 
 const textState = new WeakMap<Text, { source: string; translated: string }>()
