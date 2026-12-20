@@ -28,9 +28,10 @@ for (const channel of ['chrome', 'msedge']) {
     await page.locator('.activity-table tbody tr').first().waitFor()
     await page.getByRole('button', { name: 'Устройства', exact: true }).click()
     await page.getByRole('button', { name: 'Переименовать' }).first().waitFor()
-    page.once('dialog', dialog => dialog.accept('Browser smoke ' + channel))
+    const collectorName = `Browser smoke ${channel} ${randomUUID().slice(0, 8)}`
+    page.once('dialog', dialog => dialog.accept(collectorName))
     await page.getByRole('button', { name: 'Переименовать' }).first().click()
-    await page.getByText('Browser smoke ' + channel, { exact: true }).waitFor()
+    await page.getByText(collectorName, { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Безопасность', exact: true }).click()
     const next = password + '-changed'
     await page.locator('#current').fill(password)
