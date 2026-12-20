@@ -138,7 +138,7 @@ def update(args: list[str]) -> None:
     if importlib.util.find_spec("pyarrow") is None:
         try:
             subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "install",
-                            "pyarrow>=14,<20"], check=True, timeout=600)
+                            "--only-binary=pyarrow", "pyarrow>=14,<24"], check=True, timeout=600)
         except (OSError, subprocess.SubprocessError) as exc:
             shutil.rmtree(bundle_work, ignore_errors=True)
             lifecycle.fail(f"Could not install Parquet support; installation was not changed: {exc}")

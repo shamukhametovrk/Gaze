@@ -43,7 +43,7 @@ if [[ ! -x "$ROOT/.venv/bin/python" ]]; then
     "$PYTHON" -m venv "$ROOT/.venv"
   fi
 fi
-"$ROOT/.venv/bin/python" -m pip --disable-pip-version-check install 'cryptography>=43,<47' 'pyarrow>=14,<20'
+"$ROOT/.venv/bin/python" -m pip --disable-pip-version-check install --only-binary=pyarrow 'cryptography>=43,<47' 'pyarrow>=14,<24'
 tmp="$(mktemp -d)"
 bootstrap_password_used=0
 cleanup() {

@@ -26,7 +26,7 @@ def ensure_parquet_support() -> None:
         return
     try:
         subprocess.run([sys.executable, "-m", "pip", "--disable-pip-version-check", "install",
-                        "pyarrow>=14,<20"], check=True, timeout=600)
+                        "--only-binary=pyarrow", "pyarrow>=14,<24"], check=True, timeout=600)
     except (OSError, subprocess.SubprocessError) as exc:
         raise BackupError("Cannot install Parquet support; rerun the Gaze installer") from exc
 
