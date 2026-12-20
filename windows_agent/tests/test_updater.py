@@ -31,8 +31,7 @@ class Response:
         return self.url
 
 
-def _release_fixture(*, immutable=True, api_min=1, digest=True):
-    version = "0.6.0"
+def _release_fixture(*, immutable=True, api_min=1, digest=True, version="0.6.0"):
     tag = "agent-v" + version
     name = f"gaze-agent-{version}-windows-x64.zip"
     manifest = json.dumps({
@@ -47,6 +46,7 @@ def _release_fixture(*, immutable=True, api_min=1, digest=True):
         "prerelease": False,
         "immutable": immutable,
         "tag_name": tag,
+        "body": "Release notes " + version,
         "assets": [
             {"name": updater.MANIFEST_ASSET, "browser_download_url": "https://github.com/x/manifest",
              "digest": mdigest},
@@ -72,6 +72,31 @@ def test_check_for_update_accepts_only_immutable_digest_verified_compatible_rele
     assert check.available and check.version == "0.6.0"
     assert check.asset_name == "gaze-agent-0.6.0-windows-x64.zip"
     assert check.sha256 == "a" * 64
+    assert check.notes == "Release notes 0.6.0"
+    assert check.release_url == f"https://github.com/{updater.REPOSITORY}/releases/tag/agent-v0.6.0"
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2, 3), (3, 2, 0, 1)])
+def test_selects_newest_compatible_despite_order_and_damaged_releases(monkeypatch, order):
+    fixtures = [
+        _release_fixture(version="0.6.0"),
+        _release_fixture(version="0.8.0"),
+        _release_fixture(version="0.9.0", api_min=2),
+        _release_fixture(version="1.0.0", digest=False),
+    ]
+    monkeypatch.setattr(updater, "_server_api_version", lambda _: 1)
+    def open_url(request, timeout=0):
+        url = request.full_url
+        if url.startswith(updater.API_ROOT + "/releases?"):
+            return Response(json.dumps([fixtures[i][0] for i in order]).encode(), url)
+        # Each fixture has a distinct manifest URL.
+        return Response(fixtures[int(url.rsplit("/", 1)[1])][1], url)
+    for index, (release, _) in enumerate(fixtures):
+        release["assets"][0]["browser_download_url"] = f"https://github.com/x/{index}"
+    monkeypatch.setattr(updater.urllib.request, "urlopen", open_url)
+    check = updater.check_for_update("0.5.0", "https://gaze.example")
+    assert check.available and check.version == "0.8.0"
+    assert check.notes == "Release notes 0.8.0"
 
 
 @pytest.mark.parametrize("release_options", [
@@ -115,6 +140,20 @@ def test_download_update_checks_asset_digest_and_archive_layout(monkeypatch, tmp
                               download_url=check.download_url, sha256="0" * 64)
     with pytest.raises(ValueError, match="digest"):
         updater.download_update(bad, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["0.5.10", "0.5.9"])
+def test_update_helper_rejects_stale_package_before_wait(monkeypatch, tmp_path, version):
+    pointer = tmp_path / "current.json"
+    pointer.write_text('{"version":"0.5.10"}', encoding="utf-8")
+    package = tmp_path / f"gaze-agent-{version}-windows-x64.zip"
+    payload = _zip_bytes()
+    package.write_bytes(payload)
+    monkeypatch.setattr(update_helper, "_wait_for_process", lambda pid: pytest.fail("stale package"))
+
+    with pytest.raises(ValueError, match="already installed|older"):
+        update_helper._apply_transaction(package, tmp_path, 123, hashlib.sha256(payload).hexdigest())
+    assert not (tmp_path / "versions").exists()
 
 
 def test_update_helper_commits_only_after_startup_health_ack(monkeypatch, tmp_path):

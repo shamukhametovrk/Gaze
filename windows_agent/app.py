@@ -94,7 +94,7 @@ class GazeWindow:
                "Queue: {} pending, {} lost": "В очереди: {} ожидают, {} потеряны",
                "This app reads the foreground process name only.": "Приложение читает только имя активного процесса.",
                "Разрешите сбор активности": "Нужно разрешение", "Ожидается подключение к системе": "Ожидается подключение к системе",
-               "Сбор активен": "Активен", "Устройство заблокировано": "Устройство заблокировано",
+               "Сбор активен": "Сбор активен", "Устройство заблокировано": "Устройство заблокировано",
                "Устройство спит": "Устройство спит",
                "Ожидается активное приложение": "Ожидается активное приложение", "Incorrect password": "Неверный пароль",
                "Connection error": "Ошибка подключения", "Connecting…": "Подключение…", "Signing out…": "Выполняется выход…",
@@ -134,6 +134,9 @@ class GazeWindow:
         self._agent_thread = None
         self._instance = None
         self._startup = StartupRegistration()
+        self._available_update = None
+        self._checking_server = None
+        self._installing = False
         self.tray = None
         self.language = tk.StringVar(value=self.config.get("language", default_language()))
         self._build()
@@ -201,10 +204,11 @@ class GazeWindow:
         self.nav_icons = {key: tk.PhotoImage(file=str(icons / f"{key}.png")) for key in ("settings", "back")}
         self.navigation = ttk.Button(header, command=self._navigate)
         self.navigation.pack(side="right", padx=4)
+        self.update_badge = button(header, "Update available", "Есть обновление", self.show_update, True)
         tk.Frame(self.root, height=2, background=ACCENT).pack(fill="x")
         body = ttk.Frame(self.root, padding=(24, 16, 24, 20))
         body.pack(fill="both", expand=True)
-        for key, en, ru in (("login", "Connect", "Подключение"),
+        for key, en, ru in (("login", "Waiting for Gaze connection", "Ожидается подключение к системе"),
                             ("consent", "Can I remember your activity?", "Разрешишь мне запоминать твою активность?"),
                             ("home", "Activity", "Активность"),
                             ("settings", "Settings", "Настройки")):
@@ -234,8 +238,8 @@ class GazeWindow:
         self.login_button.pack(side="bottom", fill="x")
 
         consent = self.pages["consent"]
-        label(consent, "I will remember which apps you use and for how long. After sign-in, I will send the active process name and usage time to your server.",
-              "Я буду запоминать, какие приложения ты используешь и сколько времени в них проводишь. После входа я буду отправлять имя активного процесса и время его использования на твой сервер.",
+        label(consent, "Gaze records foreground app names and usage times. After sign-in, it sends these and interval identifiers to your server. It does not record window titles, file paths, keystrokes or screenshots.",
+              "Gaze записывает имена активных приложений и время использования. После входа он отправляет их и идентификаторы интервалов на твой сервер. Заголовки окон, пути к файлам, нажатия клавиш и снимки экрана не записываются.",
               wraplength=400, justify="left").pack(anchor="w", pady=14)
         label(consent, "You can revoke permission in Settings.",
               "Ты можешь отозвать разрешение в настройках.", style="Muted.TLabel").pack(anchor="w")
@@ -583,12 +587,10 @@ class GazeWindow:
 
     def tray_status(self):
         ru = self.language.get() == "ru"
-        if not self.api.token:
-            return "Не подключён" if ru else "Not connected"
         if not self.consent_var.get():
             return "Нужно разрешение" if ru else "Permission required"
-        if getattr(self.api, "connected", None) is False:
-            return "Нет связи" if ru else "Offline"
+        if not self.api.token:
+            return self.t("Ожидается подключение к системе")
         if self.collector.paused:
             return self.t("Collection paused")
         return self.t(self.collector.status)
@@ -598,7 +600,10 @@ class GazeWindow:
             self.store.pending_count, self.store.dropped_count)
 
     def tray_summary(self):
-        return f"{self.tray_status()} · {self.queue_status()}"
+        network = ""
+        if getattr(self.api, "connected", None) is False:
+            network = "Нет связи · " if self.language.get() == "ru" else "Offline · "
+        return f"{self.tray_status()} · {network}{self.queue_status()}"
 
     def window_status(self):
         ru = self.language.get() == "ru"
@@ -641,10 +646,10 @@ class GazeWindow:
         state = "active"
         if not self.api.token or not self.consent_var.get():
             state = "idle"
-        elif self.api.connected is False:
-            state = "offline"
         elif self.collector.paused:
             state = "paused"
+        elif self.api.connected is False:
+            state = "offline"
         if state != self.eye_state:
             self.eye_state = state
             if self.eye_timer is None:
@@ -683,50 +688,106 @@ class GazeWindow:
             return str(exc)
         return self.t("Connection error")
 
-    def check_updates(self):
-        if self._worker and self._worker.is_alive():
+    def _schedule_updates(self):
+        if not self._closing:
+            self.root.after(86_400_000, self._schedule_updates)
+            self.check_updates(background=True)
+
+    def check_updates(self, background=False):
+        from .updater import UpdateCheck, check_for_update
+        server = self.api.base_url
+        if self._checking_server == server or self._installing:
             return
-        from .updater import check_for_update, download_update, launch_update
-        try:
-            update_server = GazeApi(self.url_var.get().strip()).base_url
-        except ValueError as exc:
-            messagebox.showerror("Gaze", str(exc))
-            return
-        language = self.language.get()
+        self._checking_server = server
+        request = self._update_request = object()
         self.update_button.configure(state="disabled")
 
-        def finish_button():
-            self.update_button.configure(state="normal")
+        def finish(check):
+            if request is self._update_request:
+                self._update_ready(check, server, background)
 
         def work():
-            check = check_for_update(VERSION, update_server, LOCAL_DATA_FORMAT)
-            if check.error:
-                self.root.after(0, lambda error=check.error: (finish_button(), messagebox.showerror(
-                    "Gaze", f"{self.TEXT.get(language, self.TEXT['en']).get('Update check failed')}: {error}")))
+            try:
+                check = check_for_update(VERSION, server, LOCAL_DATA_FORMAT)
+            except Exception as exc:
+                check = UpdateCheck(False, error=str(exc) or type(exc).__name__)
+            if not self._closing:
+                self.root.after(0, lambda: finish(check))
+
+        # A GitHub timeout must never block login, collection or shutdown.
+        threading.Thread(target=work, daemon=True, name="GazeUpdateCheck").start()
+
+    def _update_ready(self, check, server, background):
+        if self._closing or server != self.api.base_url:
+            return
+        self._checking_server = None
+        self.update_button.configure(state="normal")
+        if check.error:
+            if not background:
+                messagebox.showerror("Gaze", f"{self.t('Update check failed')}: {check.error}")
+            return
+        self._available_update = check if check.available else None
+        if check.available:
+            self.update_badge.pack(side="right", padx=4)
+            if not background:
+                self.show_update()
+        else:
+            self.update_badge.pack_forget()
+            if not background:
+                messagebox.showinfo("Gaze", self.t("Gaze is up to date."))
+
+    def show_update(self):
+        import webbrowser
+        check = self._available_update
+        if not check or self._installing:
+            return
+        self.show()
+        ru = self.language.get() == "ru"
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Обновление Gaze" if ru else "Gaze update")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        versions = (f"Установлена {VERSION} · Доступна {check.version}" if ru else
+                    f"Installed {VERSION} · Available {check.version}")
+        ttk.Label(dialog, text=versions).pack(padx=16, pady=12)
+        from tkinter.scrolledtext import ScrolledText
+        notes = ScrolledText(dialog, wrap="word", width=56, height=10)
+        notes.insert("1.0", check.notes or ("Нет описания" if ru else "No release notes"))
+        notes.configure(state="disabled")
+        notes.pack(fill="both", expand=True, padx=16)
+        ttk.Button(dialog, text="Открыть выпуск на GitHub" if ru else "View release on GitHub",
+                   command=lambda: webbrowser.open(check.release_url)).pack(pady=8)
+
+        def install():
+            dialog.destroy()
+            if self._available_update is check and not self._installing:
+                self._install_update(check)
+
+        ttk.Button(dialog, text="Закрыть" if ru else "Close", command=dialog.destroy).pack(
+            side="left", padx=16, pady=12)
+        ttk.Button(dialog, text="Установить" if ru else "Install", command=install).pack(
+            side="right", padx=16, pady=12)
+
+    def _install_update(self, check):
+        from .updater import download_update, launch_update
+        self._installing = True
+        self.update_button.configure(state="disabled")
+
+        def failed(error):
+            self._installing = False
+            self.update_button.configure(state="normal")
+            messagebox.showerror("Gaze", error)
+
+        def install():
+            try:
+                package = download_update(check)
+                launch_update(package, check.sha256)
+            except Exception as exc:
+                self.root.after(0, lambda error=str(exc): failed(error))
                 return
-            if not check.available:
-                self.root.after(0, lambda: (finish_button(), messagebox.showinfo("Gaze", self.t("Gaze is up to date."))))
-                return
+            self.root.after(0, self.quit_app)
 
-            def offer_install():
-                answer = messagebox.askyesno("Gaze", self.t("Version {} is available. Install it?").format(check.version))
-                if not answer:
-                    finish_button()
-                    return
-                self.status.configure(text=self.t("Downloading update…"))
-                def install():
-                    try:
-                        package = download_update(check)
-                        launch_update(package, check.sha256)
-                    except Exception as exc:
-                        self.root.after(0, lambda error=str(exc): (finish_button(), messagebox.showerror("Gaze", error)))
-                        return
-                    self.root.after(0, self.quit_app)
-                self._start_worker(install)
-
-            self.root.after(0, offer_install)
-
-        self._worker = self._start_worker(work)
+        self._worker = self._start_worker(install)
 
     def login(self):
         if self.pending_login or self._logging_out or (self._worker and self._worker.is_alive()):
@@ -750,7 +811,12 @@ class GazeWindow:
         except ValueError as exc:
             messagebox.showerror("Gaze", str(exc))
             return
+        changed_server = self.collector.api.base_url != self.api.base_url
         self.collector.api = self.api
+        if changed_server:
+            self._available_update = None
+            self.update_badge.pack_forget()
+            self.check_updates(background=True)
         self.url_var.set(self.api.base_url)
         self._save()
         self.pending_login = True
@@ -827,6 +893,7 @@ class GazeWindow:
         if sys.platform == "win32":
             self.tray = NativeTray(self.root, {
                 "signed_in": lambda: bool(self.api.token),
+                "update_available": lambda: self._available_update is not None, "update": self.show_update,
                 "open": self.show, "toggle_pause": self.tray_toggle_pause, "paused": lambda: self.collector.paused,
                 "logout": self.logout, "quit": self.quit_app, "status": self.tray_summary,
             }, self.language.get())
@@ -845,6 +912,7 @@ class GazeWindow:
             self.root.update_idletasks()
             self.root.update()
             Path(self._update_health_file).write_text("ready", encoding="utf-8")
+        self.root.after_idle(self._schedule_updates)
         self.root.mainloop()
 
     def close(self):

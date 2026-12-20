@@ -168,7 +168,8 @@ def test_offline_send_keeps_queue_and_collection_running(tmp_path):
     assert len(store.pending()) == 1
     assert store.pending()[0]["end_reason"] == "target_changed"
     wait_for_sender(collector)
-    assert "нет связи" in collector.status
+    assert api.connected is False
+    assert collector.status == "Сбор активен"
 
 
 def test_revoked_session_discards_current_and_queued_activity(tmp_path):
@@ -238,6 +239,26 @@ def test_changed_server_never_receives_saved_token_or_queue(tmp_path):
     collector.flush()
     assert api.sent == []
     assert len(store.pending()) == 1
+
+
+def test_pause_survives_logout_and_login_on_another_server(tmp_path):
+    collector, store, clock, probe, api = setup(tmp_path)
+    collector.login("password")
+    collector.tick()
+    clock.advance(10)
+    collector.set_paused(True)
+    assert collector.logout()
+    api.base_url = "https://other.example"
+    collector.login("password")
+    restored = Collector(store, api, probe, clock)
+    restored.set_allowed(True)
+    clock.advance(10)
+    restored.tick()
+    assert store.paused and restored.paused
+    assert not restored.running and restored.started is None
+    restored.set_paused(False)
+    restored.tick()
+    assert restored.running
 
 
 def test_language_switch_updates_window_title_and_field_labels():

@@ -139,6 +139,7 @@ class NativeTray:
     NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
     NIF_MESSAGE, NIF_ICON, NIF_TIP = 1, 2, 4
     WM_LBUTTONDBLCLK, WM_RBUTTONUP = 0x0203, 0x0205
+    ID_UPDATE = 105
     ID_OPEN, ID_PAUSE, ID_LOGOUT, ID_QUIT = 101, 102, 103, 104
     ID_HEADER, ID_SEPARATOR = 105, 106
     TPM_RIGHTBUTTON, TPM_RETURNCMD = 2, 0x0100
@@ -359,6 +360,8 @@ class NativeTray:
                   {"open": "Открыть Gaze", "pause": "Приостановить", "resume": "Возобновить",
                    "logout": "Выйти из аккаунта", "quit": "Завершить Gaze", "status": "Состояние"})
         items = [(self.ID_OPEN, "open", labels["open"])]
+        if self.callbacks.get("update_available", lambda: False)():
+            items.append((self.ID_UPDATE, "update", "Update available" if lang == "en" else "Есть обновление"))
         if getattr(self, "_state", "active") != "idle":
             items.append((self.ID_PAUSE, "toggle_pause",
                           labels["resume"] if self.callbacks["paused"]() else labels["pause"]))

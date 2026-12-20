@@ -42,6 +42,8 @@ class UpdateCheck:
     asset_name: str | None = None
     download_url: str | None = None
     sha256: str | None = None
+    notes: str = ""
+    release_url: str = ""
 
 
 def _version(value: str) -> tuple[int, int, int]:
@@ -158,46 +160,60 @@ def check_for_update(current_version: str, api_base_url: str,
         releases = json.loads(raw)
         if not isinstance(releases, list):
             raise ValueError("GitHub release list is malformed")
-        for release in releases:
-            if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False or release.get("immutable") is not True:
+        def release_version(release):
+            tag = release.get("tag_name") if isinstance(release, dict) else None
+            match = AGENT_TAG_RE.fullmatch(tag) if isinstance(tag, str) else None
+            return tuple(int(part) for part in match.groups()) if match else (-1, -1, -1)
+
+        lookup_error = None
+        for release in sorted(releases, key=release_version, reverse=True):
+            try:
+                if not isinstance(release, dict) or release.get("draft") is not False or release.get("prerelease") is not False or release.get("immutable") is not True:
+                    continue
+                tag = release.get("tag_name")
+                if not isinstance(tag, str):
+                    continue
+                match = AGENT_TAG_RE.fullmatch(tag)
+                if not match:
+                    continue
+                candidate = tuple(int(part) for part in match.groups())
+                if candidate <= current:
+                    continue
+                manifest_asset = _asset(release, MANIFEST_ASSET)
+                if manifest_asset is None:
+                    continue
+                manifest_url = manifest_asset.get("browser_download_url")
+                if not isinstance(manifest_url, str) or urllib.parse.urlparse(manifest_url).hostname != "github.com":
+                    continue
+                expected_manifest_hash = _digest(manifest_asset)
+                manifest_raw = _download_bytes(manifest_url, max_bytes=MAX_METADATA_BYTES)
+                if hashlib.sha256(manifest_raw).hexdigest() != expected_manifest_hash:
+                    continue
+                manifest = json.loads(manifest_raw)
+                if not isinstance(manifest, dict) or manifest.get("version") != "{}.{}.{}".format(*candidate):
+                    continue
+                version = manifest["version"]
+                if manifest.get("tag") != tag or manifest.get("asset") != AGENT_ASSET_PREFIX + version + AGENT_ASSET_SUFFIX:
+                    continue
+                if not _compatible(manifest, server_api, local_data_format):
+                    continue
+                package_asset = _asset(release, manifest["asset"])
+                if package_asset is None:
+                    continue
+                package_url = package_asset.get("browser_download_url")
+                if not isinstance(package_url, str) or urllib.parse.urlparse(package_url).hostname != "github.com":
+                    continue
+                digest = _digest(package_asset)
+                return UpdateCheck(True, version, asset_name=manifest["asset"],
+                                   download_url=package_url, sha256=digest,
+                                       notes=release["body"] if isinstance(release.get("body"), str) else "",
+                                       release_url=f"https://github.com/{REPOSITORY}/releases/tag/{tag}")
+            except OSError as exc:
+                lookup_error = str(exc)
+            except (ValueError, TypeError, KeyError):
+                # A damaged release must not hide an older compatible one.
                 continue
-            tag = release.get("tag_name")
-            if not isinstance(tag, str):
-                continue
-            match = AGENT_TAG_RE.fullmatch(tag)
-            if not match:
-                continue
-            candidate = tuple(int(part) for part in match.groups())
-            if candidate <= current:
-                continue
-            manifest_asset = _asset(release, MANIFEST_ASSET)
-            if manifest_asset is None:
-                continue
-            manifest_url = manifest_asset.get("browser_download_url")
-            if not isinstance(manifest_url, str) or urllib.parse.urlparse(manifest_url).hostname != "github.com":
-                continue
-            expected_manifest_hash = _digest(manifest_asset)
-            manifest_raw = _download_bytes(manifest_url, max_bytes=MAX_METADATA_BYTES)
-            if hashlib.sha256(manifest_raw).hexdigest() != expected_manifest_hash:
-                continue
-            manifest = json.loads(manifest_raw)
-            if not isinstance(manifest, dict) or manifest.get("version") != "{}.{}.{}".format(*candidate):
-                continue
-            version = manifest["version"]
-            if manifest.get("tag") != tag or manifest.get("asset") != AGENT_ASSET_PREFIX + version + AGENT_ASSET_SUFFIX:
-                continue
-            if not _compatible(manifest, server_api, local_data_format):
-                continue
-            package_asset = _asset(release, manifest["asset"])
-            if package_asset is None:
-                continue
-            package_url = package_asset.get("browser_download_url")
-            if not isinstance(package_url, str) or urllib.parse.urlparse(package_url).hostname != "github.com":
-                continue
-            digest = _digest(package_asset)
-            return UpdateCheck(True, version, asset_name=manifest["asset"],
-                               download_url=package_url, sha256=digest)
-        return UpdateCheck(False)
+        return UpdateCheck(False, error=lookup_error)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, urllib.error.URLError) as exc:
         return UpdateCheck(False, error=str(exc))
 

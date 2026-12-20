@@ -111,10 +111,7 @@ class Collector:
                        "Сбор активен" if self.allowed else "Разрешите сбор активности")
 
     def _show_status(self, message: str) -> None:
-        if getattr(self.api, "connected", None) is False and message not in ("Устройство заблокировано", "Устройство спит"):
-            self.status = f"{message} — нет связи с сервером"
-        else:
-            self.status = message
+        self.status = message
 
     def _finish(self, reason: str, ended: float | None = None) -> None:
         if self.current_id is None or self.started is None:
@@ -332,8 +329,6 @@ class Collector:
                                 rest = None
                         else:
                             api.connected = False
-                            if "нет связи" not in self.status:
-                                self.status += " — нет связи с сервером"
                             return False
                     if rejected:
                         return not rest or deliver(rest)

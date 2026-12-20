@@ -87,6 +87,8 @@ def _apply_transaction(package_path: Path, root: Path, parent_pid: int, expected
     new_version = _version_from_asset(package_path)
     if new_version == old_version:
         raise ValueError("The selected version is already installed")
+    if tuple(map(int, new_version.split("."))) < tuple(map(int, old_version.split("."))):
+        raise ValueError("The selected version is older than the installed version")
     _wait_for_process(parent_pid)
 
     versions = root / "versions"

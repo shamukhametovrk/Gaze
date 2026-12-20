@@ -85,9 +85,14 @@ def test_tray_status_covers_login_consent_and_pause():
     app.collector = Collector()
     app.language = Variable("en")
     app.consent_var = Variable(True)
+    app.api.token = None
+    assert app.tray_status() == "Waiting for Gaze connection"
+    app.api.token = "session"
     status = app.tray_status()
     assert status == "Active"
 
+    app.api.connected = False
+    assert app.tray_status() == "Active"
     app.collector.paused = True
     assert app.tray_status() == "Paused"
     app.consent_var.set(False)
