@@ -1,8 +1,9 @@
-"""Measure QR-001 with the native Windows collector and a disposable local API.
+"""Measure QR-001 and QR-005 with the native Windows collector and a disposable local API.
 
 Set INITIAL_PASSWORD and run on an interactive Windows desktop. The test
 waits for two real 60-second periodic intervals without changing foreground focus.
 """
+from datetime import datetime
 import http.client
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from windows_agent.agent import Collector
@@ -21,6 +23,7 @@ from windows_agent.store import QueueStore
 URL = "http://127.0.0.1:19800"
 trace = threading.local()
 formed = {}
+intervals = {}
 results = {}
 guard = threading.Lock()
 
@@ -29,6 +32,7 @@ class MeasuredStore(QueueStore):
     def add(self, event):
         # Record formation before the production SQLite write.
         with guard:
+            intervals[event["interval_id"]] = event.copy()
             formed[event["interval_id"]] = (time.monotonic(), event["end_reason"])
         super().add(event)
 
@@ -97,6 +101,7 @@ def main():
             collector.set_allowed(True)
             worker = threading.Thread(target=loop, daemon=True)
             worker.start()
+            visible = {}
             deadline = time.monotonic() + 240
             while time.monotonic() < deadline:
                 if failures:
@@ -104,10 +109,26 @@ def main():
                 with guard:
                     completed = [(formed[key], value.copy()) for key, value in results.items()
                                  if key in formed and "end" in value]
-                if sum(f[1] == "periodic_flush" for f, _ in completed) < 2:
+                    ready = [key for key, result in results.items()
+                             if result.get("ok") and key not in visible]
+                for key in ready:
+                    event = intervals[key]
+                    query = urlencode({"from": event["started_at"], "to": event["ended_at"],
+                                       "collector_id": event["collector_id"]})
+                    _, page = api._request("GET", "/activity-intervals?" + query)
+                    if sum(item["interval_id"] == key for item in page["items"]) != 1:
+                        raise RuntimeError("Acknowledged interval missing or duplicated.")
+                    visible[key] = time.time() - datetime.fromisoformat(event["started_at"]).timestamp()
+                    print(f"Activity start to history read: {visible[key]:.3f}s", flush=True)
+                    if not 0 <= visible[key] <= 120:
+                        raise RuntimeError("QR-005: history delay outside bounds.")
+                observed = [intervals[key] for key in visible]
+                if not any(a["end_reason"] == b["end_reason"] == "periodic_flush"
+                           and a["ended_at"] == b["started_at"] and a["target_id"] == b["target_id"]
+                           for a, b in zip(observed, observed[1:])):
                     time.sleep(0.1)
                     continue
-                if len(completed) != len(formed):
+                if len(completed) != len(formed) or len(visible) != len(completed):
                     time.sleep(0.1)
                     continue
                 for (formation, reason), result in completed:
@@ -119,7 +140,14 @@ def main():
                     print(f"Formation to successful response: {elapsed:.3f}s")
                     if delay > 60:
                         raise SystemExit("FAIL: QR-001 exceeds 60 seconds.")
-                print(f"PASS: QR-001 for {len(completed)} observed intervals.")
+                collector.set_paused(True)
+                with guard:
+                    count = len(formed)
+                time.sleep(5)
+                with guard:
+                    if count != len(formed) or collector.current_id is not None:
+                        raise RuntimeError("New activity during user pause.")
+                print(f"PASS: QR-001 and QR-005 online for {len(completed)} observed intervals.")
                 return
             raise RuntimeError("Fewer than two periodic intervals within 240 seconds.")
         finally:
