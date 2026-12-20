@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gaze-backend"
-version = "0.6.5"
+version = "0.6.6"
 description = "Gaze activity tracking API"
 requires-python = ">=3.12"
 dependencies = [
