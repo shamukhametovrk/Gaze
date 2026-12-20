@@ -327,6 +327,21 @@ class NativeTray:
         if getattr(self, "data", None) and getattr(self, "_added", False):
             self.shell32.Shell_NotifyIconW(self.NIM_MODIFY, ctypes.byref(self.data))
 
+    def warn_loss(self, count: int) -> None:
+        """Show a notification when queued intervals were lost."""
+        if not self._added or count <= 0:
+            return
+        self.data.szInfoTitle = "Gaze"
+        self.data.szInfo = (f"Lost intervals: {count}." if self.language == "en"
+                            else f"Потеряно интервалов: {count}.")
+        self.data.dwInfoFlags = 2  # NIIF_WARNING
+        flags = self.data.uFlags
+        try:
+            self.data.uFlags = 0x10  # NIF_INFO
+            self.shell32.Shell_NotifyIconW(self.NIM_MODIFY, ctypes.byref(self.data))
+        finally:
+            self.data.uFlags = flags
+
     def _readd_icon(self):
         self._added = bool(self.shell32.Shell_NotifyIconW(self.NIM_ADD, ctypes.byref(self.data)))
 

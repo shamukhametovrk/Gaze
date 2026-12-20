@@ -53,9 +53,11 @@ class GazeWindow:
                "Allow Gaze to record the foreground app": "Allow Gaze to record the foreground app",
                "Queue: {} pending, {} rejected": "Queue: {} pending, {} rejected",
                "Queue: {} pending, {} rejected, {} lost": "Queue: {} pending, {} rejected, {} lost",
+               "Queue: {} pending, {} lost": "Queue: {} pending, {} lost",
                "This app reads the foreground process name only.": "This app reads the foreground process name only.",
                "Разрешите сбор активности": "Permission required", "Ожидается подключение к системе": "Waiting for Gaze connection",
                "Сбор активен": "Active", "Устройство заблокировано": "Device is locked",
+               "Сбор остановлен": "Collection stopped",
                "Устройство спит": "Device is sleeping",
                "Ожидается активное приложение": "Waiting for a foreground app", "Incorrect password": "Incorrect password",
                "Connection error": "Connection error", "Connecting…": "Connecting…", "Signing out…": "Signing out…",
@@ -85,6 +87,7 @@ class GazeWindow:
                "Allow Gaze to record the foreground app": "Разрешить Gaze записывать активное приложение",
                "Queue: {} pending, {} rejected": "В очереди: {} ожидают, {} отклонены",
                "Queue: {} pending, {} rejected, {} lost": "В очереди: {} ожидают, {} отклонены, {} потеряны",
+               "Queue: {} pending, {} lost": "В очереди: {} ожидают, {} потеряны",
                "This app reads the foreground process name only.": "Приложение читает только имя активного процесса.",
                "Разрешите сбор активности": "Нужно разрешение", "Ожидается подключение к системе": "Ожидается подключение к системе",
                "Сбор активен": "Активен", "Устройство заблокировано": "Устройство заблокировано",
@@ -117,9 +120,10 @@ class GazeWindow:
         self.store = QueueStore(data_dir() / "queue.sqlite3")
         self._last_dropped_count = int(getattr(self.store, "dropped_count", 0))
         self.vault = TokenVault(data_dir() / "session.dpapi")
-        self.api.token = self.vault.load()
+        self._restore_session()
         self.collector = Collector(self.store, self.api)
         self._worker = None
+        self._logging_out = False
         self._workers = set()
         self._workers_lock = threading.Lock()
         self._closing = False
@@ -244,6 +248,8 @@ class GazeWindow:
         self.server.pack(expand=True)
         self.status = ttk.Label(panel, style="Queue.TLabel", wraplength=385)
         self.status.pack(pady=(6, 0))
+        self.queue_label = ttk.Label(panel, style="Queue.TLabel", wraplength=385)
+        self.queue_label.pack(pady=(6, 0))
         button(home, "Open in browser ↗", "Открыть в браузере ↗",
                self._open_web).pack(side="bottom", fill="x")
         self.pause_button = ttk.Button(home, command=self.toggle_pause, style="Primary.TButton")
@@ -554,6 +560,23 @@ class GazeWindow:
             return self.t("Collection paused")
         return self.t(self.collector.status)
 
+    def queue_status(self):
+        return self.t("Queue: {} pending, {} lost").format(
+            self.store.pending_count, self.store.dropped_count)
+
+    def tray_summary(self):
+        return f"{self.tray_status()} · {self.queue_status()}"
+
+    def window_status(self):
+        ru = self.language.get() == "ru"
+        login = ("Вход выполнен" if ru else "Signed in") if self.api.token else ("Вход не выполнен" if ru else "Not signed in")
+        consent = ("Разрешение получено" if ru else "Permission granted") if self.consent_var.get() else ("Нужно разрешение" if ru else "Permission required")
+        connection = ("Нет связи" if ru else "Offline") if self.api.connected is False else ("Есть связь" if ru else "Online") if self.api.connected is True else ("Связь не проверена" if ru else "Connection unknown")
+        collection = (self.t("Collection paused") if self.collector.paused else
+                      self.t("Сбор активен") if self.collector.running else
+                      self.t("Сбор остановлен"))
+        return f"{collection} · {login} · {consent} · {connection}"
+
     def _animate_eye(self, event=None):
         if event is not None and event.widget is not self.root:
             return
@@ -596,7 +619,11 @@ class GazeWindow:
             self.root.iconphoto(True, self.eyes[state])
         if self.tray:
             self.tray.language = self.language.get()
-            self.tray.set_status(self.tray_status(), state)
+            self.tray.set_status(self.tray_summary(), state)
+            dropped = self.store.dropped_count
+            if dropped > self._last_dropped_count:
+                self.tray.warn_loss(dropped - self._last_dropped_count)
+            self._last_dropped_count = dropped
 
     def tray_toggle_pause(self):
         self.toggle_pause()
@@ -669,7 +696,7 @@ class GazeWindow:
         self._worker = self._start_worker(work)
 
     def login(self):
-        if self.pending_login or (self._worker and self._worker.is_alive()):
+        if self.pending_login or self._logging_out or (self._worker and self._worker.is_alive()):
             return
         password = self.password.get()
         self.password.delete(0, tk.END)
@@ -712,24 +739,52 @@ class GazeWindow:
 
         self._worker = self._start_worker(work)
 
+    def _restore_session(self):
+        # A stale vault file must not undo logout or authenticate a different server.
+        self.api.token = self.vault.load() if self.store.server_url == self.api.base_url else None
+
     def logout(self):
+        deadline = time.monotonic() + 2.7
+        if self._logging_out:
+            return
         if not self.api.token:
             self.collector.status = "Signed out locally"
             return
-        self.collector.status = "Signing out…"
-        def work():
-            self.collector.logout()
+        self._logging_out = True
+        # Stop collection and delivery before removing the persisted token.
+        self.collector.begin_logout(deadline=deadline)
+        self._vault_error = None
+        try:
             self.vault.save(None)
+        except OSError as exc:
+            self._vault_error = str(exc)
+
+        def work():
+            try:
+                self.collector.logout()
+            finally:
+                self.root.after(0, self._logout_finished)
         self._start_worker(work)
+
+    def _logout_finished(self):
+        self._logging_out = False
+        if self._closing:
+            return
+        self.feedback.configure(text=self.t("Signed out locally"))
+        self._page(self._main_page())
+        self._sync_tray()
+        if self._vault_error:
+            messagebox.showerror("Gaze", self._vault_error)
 
     def _refresh(self):
         if self._closing:
             return
-        if self.signed_in and not self.api.token and not self.pending_login:
+        if self.signed_in and not self.api.token and not self.pending_login and not self._logging_out:
             self.vault.save(None)
             self.feedback.configure(text=self.t(self.collector.status))
             self._page(self._main_page())
-        self.status.configure(text=self.tray_status())
+        self.status.configure(text=self.window_status())
+        self.queue_label.configure(text=self.queue_status())
         self.pause_button.configure(text=self.t("Resume collection") if self.collector.paused
                                     else self.t("Pause collection"))
         self._sync_tray()
@@ -740,7 +795,7 @@ class GazeWindow:
             self.tray = NativeTray(self.root, {
                 "signed_in": lambda: bool(self.api.token),
                 "open": self.show, "toggle_pause": self.tray_toggle_pause, "paused": lambda: self.collector.paused,
-                "logout": self.logout, "quit": self.quit_app, "status": self.tray_status,
+                "logout": self.logout, "quit": self.quit_app, "status": self.tray_summary,
             }, self.language.get())
             self._sync_tray()
         self._agent_thread = threading.Thread(
