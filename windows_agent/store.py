@@ -55,6 +55,7 @@ class QueueStore:
         self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('dropped_count','0')")
         self.db.commit()
         self._cleanup_marker = self.path.with_name(self.path.name + ".clear-session")
+        self._cleanup_pending = False
         self.finish_session_cleanup()
         # Earlier agents retained rejected payloads in the queue. Migrate
         # them once, counting each as a loss and retaining only metadata.
@@ -206,23 +207,40 @@ class QueueStore:
 
     @synchronized
     def clear_session(self) -> bool:
-        # A competing SQLite writer must not keep the local session alive.
-        # Finish a deferred wipe before this queue can be used by another login.
+        # Persist intent before touching SQLite so a crash cannot restore the
+        # previous queue. Never wait for another SQLite writer during sign out.
+        self._cleanup_pending = True
+        try:
+            self._cleanup_marker.touch()
+        except OSError:
+            # A full or read-only directory must not prevent local sign-out.
+            # Still try the database and keep the in-process login gate closed.
+            pass
+        busy_timeout = self.db.execute("PRAGMA busy_timeout").fetchone()[0]
+        self.db.execute("PRAGMA busy_timeout=0")
         try:
             with self.db:
                 self.db.execute("DELETE FROM events")
                 self.db.execute("DELETE FROM meta WHERE key='server_url'")
         except sqlite3.OperationalError as exc:
-            if getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            if (getattr(exc, "sqlite_errorcode", 0) & 0xff) not in (
+                sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_FULL,
+                sqlite3.SQLITE_READONLY, sqlite3.SQLITE_IOERR, sqlite3.SQLITE_CANTOPEN,
+            ):
                 raise
-            self._cleanup_marker.touch()
             return False
-        self._cleanup_marker.unlink(missing_ok=True)
+        finally:
+            self.db.execute(f"PRAGMA busy_timeout={busy_timeout}")
+        try:
+            self._cleanup_marker.unlink(missing_ok=True)
+        except OSError:
+            return False
+        self._cleanup_pending = False
         return True
 
     @synchronized
     def retry_session_cleanup(self) -> bool:
-        return not self._cleanup_marker.exists() or self.clear_session()
+        return (not self._cleanup_pending and not self._cleanup_marker.exists()) or self.clear_session()
 
     @synchronized
     def finish_session_cleanup(self) -> None:

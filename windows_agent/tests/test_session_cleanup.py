@@ -57,3 +57,65 @@ def test_busy_exit_revokes_locally_without_contacting_server(tmp_path):
     collector.tick()
     assert not store.pending()
     store.close()
+
+
+@pytest.mark.parametrize("lock", ["BEGIN IMMEDIATE", "BEGIN"])
+def test_logout_does_not_wait_for_sqlite_and_retries_before_login(tmp_path, lock):
+    from types import SimpleNamespace
+    from windows_agent.agent import Collector
+
+    path = tmp_path / "queue.sqlite3"
+    store = QueueStore(path)
+    store.add({"interval_id": "old"})
+    api = SimpleNamespace(token="old", base_url="https://gaze.example",
+                          logout=lambda **kwargs: pytest.fail("unexpected server request"))
+    store.set_server_url(api.base_url)
+    collector = Collector(store, api, probe=object())
+    other = sqlite3.connect(path)
+    try:
+        other.execute(lock)
+        other.execute("SELECT * FROM events").fetchall()
+        start = time.monotonic()
+        assert collector.logout(deadline=start + 0.1) is False
+        assert time.monotonic() - start < 0.3
+        assert api.token is None
+        assert store._cleanup_marker.exists()
+        with pytest.raises(RuntimeError, match="locked"):
+            collector.login("password")
+    finally:
+        other.close()
+    store.close()
+    reopened = QueueStore(path)
+    assert reopened.pending() == []
+    assert reopened.server_url is None
+    assert not reopened._cleanup_marker.exists()
+    reopened.close()
+
+
+def test_marker_write_failure_does_not_keep_session_alive(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from windows_agent.agent import Collector
+
+    path = tmp_path / "queue.sqlite3"
+    store = QueueStore(path)
+    store.add({"interval_id": "old"})
+    api = SimpleNamespace(token="old", base_url="https://gaze.example",
+                          logout=lambda **kwargs: pytest.fail("unexpected server request"))
+    collector = Collector(store, api, probe=object())
+    other = sqlite3.connect(path)
+    try:
+        other.execute("BEGIN IMMEDIATE")
+        with monkeypatch.context() as patch:
+            def unavailable(*args, **kwargs):
+                raise PermissionError("marker unavailable")
+            patch.setattr(type(path), "touch", unavailable)
+            assert not collector.logout()
+            assert api.token is None
+            with pytest.raises(RuntimeError, match="locked"):
+                collector.login("ignored")
+        other.rollback()
+        store.finish_session_cleanup()
+        assert not store.pending()
+    finally:
+        other.close()
+        store.close()
