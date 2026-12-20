@@ -5,6 +5,7 @@ waits for two real 60-second periodic intervals without changing foreground focu
 """
 from datetime import datetime
 import http.client
+import json
 import os
 from pathlib import Path
 import sys
@@ -20,7 +21,7 @@ from windows_agent.api import GazeApi, _NoRedirect
 from windows_agent.platform_win import WindowsProbe
 from windows_agent.store import QueueStore
 
-URL = "http://127.0.0.1:19800"
+URL = os.environ.get("QR_GAZE_URL", "http://127.0.0.1:19800")
 trace = threading.local()
 formed = {}
 intervals = {}
@@ -99,6 +100,8 @@ def main():
         try:
             collector.login(os.environ["INITIAL_PASSWORD"])
             collector.set_allowed(True)
+            if os.environ.get("QR_READY_FILE"):
+                Path(os.environ["QR_READY_FILE"]).touch()
             worker = threading.Thread(target=loop, daemon=True)
             worker.start()
             visible = {}
@@ -118,7 +121,13 @@ def main():
                     _, page = api._request("GET", "/activity-intervals?" + query)
                     if sum(item["interval_id"] == key for item in page["items"]) != 1:
                         raise RuntimeError("Acknowledged interval missing or duplicated.")
-                    visible[key] = time.time() - datetime.fromisoformat(event["started_at"]).timestamp()
+                    start = datetime.fromisoformat(event["started_at"]).timestamp()
+                    now = time.time()
+                    excluded = 0.0
+                    if os.environ.get("QR_PAUSE_FILE"):
+                        pause = json.loads(Path(os.environ["QR_PAUSE_FILE"]).read_text())
+                        excluded = max(0, min(now, pause["end"]) - max(start, pause["start"]))
+                    visible[key] = now - start - excluded
                     print(f"Activity start to history read: {visible[key]:.3f}s", flush=True)
                     if not 0 <= visible[key] <= 120:
                         raise RuntimeError("QR-005: history delay outside bounds.")
@@ -131,10 +140,20 @@ def main():
                 if len(completed) != len(formed) or len(visible) != len(completed):
                     time.sleep(0.1)
                     continue
+                if os.environ.get("QR_PAUSE_FILE"):
+                    pause = json.loads(Path(os.environ["QR_PAUSE_FILE"]).read_text())
+                    if not any(pause["start_monotonic"] <= formation <= pause["end_monotonic"]
+                               for (formation, _), _ in completed):
+                        raise RuntimeError("No interval formed during the planned API stop.")
                 for (formation, reason), result in completed:
                     if not result.get("ok") or "start" not in result:
                         raise RuntimeError("HTTP batch failed or never started.")
-                    delay = result["start"] - formation
+                    origin = formation
+                    if os.environ.get("QR_PAUSE_FILE"):
+                        pause = json.loads(Path(os.environ["QR_PAUSE_FILE"]).read_text())
+                        # The sending deadline starts at API recovery for intervals formed during the pause.
+                        origin = pause["end_monotonic"] if pause["start_monotonic"] <= formation <= pause["end_monotonic"] else formation
+                    delay = max(0, result["start"] - origin)
                     elapsed = result["end"] - formation
                     print(f"{reason}: formation to HTTP write: {delay:.3f}s")
                     print(f"Formation to successful response: {elapsed:.3f}s")
@@ -147,7 +166,7 @@ def main():
                 with guard:
                     if count != len(formed) or collector.current_id is not None:
                         raise RuntimeError("New activity during user pause.")
-                print(f"PASS: QR-001 and QR-005 online for {len(completed)} observed intervals.")
+                print(f"PASS: QR-001 and QR-005 for {len(completed)} observed intervals.")
                 return
             raise RuntimeError("Fewer than two periodic intervals within 240 seconds.")
         finally:

@@ -15,6 +15,7 @@ if (!['127.0.0.1','localhost','[::1]'].includes(new URL(baseURL).hostname))
 const profile = await mkdtemp(join(tmpdir(), 'gaze-browser-perf-'))
 let context
 const samples = { yesterday: [], history: [], historyFromNavigation: [] }
+const historyRequest = url => /^\/api(?:\/v1)?\/activity-intervals$/.test(new URL(url).pathname)
 
 try {
   context = await chromium.launchPersistentContext(profile, {
@@ -63,7 +64,7 @@ try {
     const date = await page.locator('.myday input[type=date]').inputValue()
     const yesterday = new Date(Date.parse(date + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10)
     const responsePromise = page.waitForResponse(r => {
-      if (!r.url().includes('/api/v1/activity-intervals?')) return false
+      if (!historyRequest(r.url())) return false
       return new URL(r.url()).searchParams.get('from')?.startsWith(yesterday)
     })
     await previous.click()
@@ -82,7 +83,7 @@ try {
     const to = await page.locator('#date-to').inputValue()
     if (!from || !to) throw new Error('History date range missing')
     await markClick(search, 'history')
-    const historyResponse = page.waitForResponse(r => r.url().includes('/api/v1/activity-intervals?'))
+    const historyResponse = page.waitForResponse(r => historyRequest(r.url()))
     await search.click()
     const result = await historyResponse
     if (!result.ok()) throw new Error('History request failed: ' + result.status())
@@ -102,7 +103,8 @@ try {
     console.log(JSON.stringify({ metric: name, unit: 'ms', samples: values, min: sorted[0], median: sorted[2], p50: sorted[2], p95: sorted[4], p99: sorted[4], max: sorted[4] }))
   }
   // Release the web session created by this run.
-  await page.request.delete(baseURL + '/api/v1/auth/sessions/current')
+  const cleanup = await page.request.delete(baseURL + '/api/auth/sessions/current')
+  if (cleanup.status() === 404) await page.request.delete(baseURL + '/api/v1/auth/sessions/current')
 } finally {
   if (context) await context.close()
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
