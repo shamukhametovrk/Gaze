@@ -52,21 +52,37 @@ def test_base_address_validation_and_normalization(url):
     "https://gaze.example/api/v2",
     "https://user:pass@gaze.example",
     "https://gaze.example?next=x",
+    "gaze.example/gaze/../other",
+    "gaze.example/gaze?next=x",
+    "gaze.example/gaze#token",
+    "user:pass@gaze.example/gaze",
+    "http://gaze.example/gaze",
+    "https:/gaze.example",
+    "bad host/gaze",
+    "",
 ])
 def test_rejects_insecure_or_non_base_urls(url):
     with pytest.raises(ValueError):
         GazeApi(url)
 
 
-def test_login_checks_api_version_without_auth_before_sending_password():
-    api = GazeApi("https://gaze.example")
+@pytest.mark.parametrize(("address", "base"), [
+    ("https://gaze.example", "https://gaze.example"),
+    ("gaze.example", "https://gaze.example"),
+    ("gaze.example/gaze", "https://gaze.example/gaze"),
+    ("gaze.example:8443/gaze/", "https://gaze.example:8443/gaze"),
+    ("https://gaze.example/gaze/api/v1", "https://gaze.example/gaze"),
+])
+def test_login_checks_api_version_without_auth_before_sending_password(address, base):
+    api = GazeApi(address)
+    assert api.base_url == base
     opener = Opener([{"status": "ok", "api_version": 1}, {"session_token": "secret", "session_id": "id"}])
     api._opener = opener
     api.login("password", "collector")
     health, login = opener.requests
-    assert health.full_url == "https://gaze.example/api/health"
+    assert health.full_url == base + "/api/health"
     assert health.get_header("Authorization") is None
-    assert login.full_url == "https://gaze.example/api/auth/sessions"
+    assert login.full_url == base + "/api/auth/sessions"
     assert api.token == "secret"
 
 

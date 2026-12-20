@@ -103,6 +103,11 @@ class GazeWindow:
                "Gaze server did not report its API version": "Сервер Gaze не сообщил версию API",
                "This address does not point to a Gaze API": "По этому адресу нет API Gaze",
                "Server error": "Ошибка сервера Gaze",
+               "Invalid Gaze server address": "Проверьте адрес сервера. Пример: gaze.example.org",
+               "Invalid Gaze server path": "Проверьте путь к серверу. Пример: example.org/gaze",
+               "Enter a complete HTTPS Gaze server address": "Укажите адрес сервера, например https://gaze.example.org",
+               "HTTP is allowed only for localhost or 127.0.0.1": "HTTP разрешён только для localhost и 127.0.0.1",
+               "Credentials must not be included in the server address": "Укажите адрес без логина и пароля",
                "Sign out before changing the Gaze server address.": "Выйдите из аккаунта, прежде чем менять адрес сервера Gaze.",
                "Wait for the previous server request to finish before signing in.":
                    "Дождитесь завершения предыдущего запроса к серверу перед входом.",
@@ -354,8 +359,7 @@ class GazeWindow:
                 frame.grid()
             else:
                 frame.grid_remove()
-        from urllib.parse import urlsplit
-        self.server.configure(text=urlsplit(self.api.base_url).netloc)
+        self.server.configure(text=self.api.base_url.split("://", 1)[-1])
         self.permission.set(self.consent_var.get())
         self.navigation.configure(image=self.nav_icons["back" if name == "settings" else "settings"])
         self.signed_in = bool(self.api.token)
@@ -685,7 +689,7 @@ class GazeWindow:
         if isinstance(exc, ValueError):
             if "Queued activity belongs to a different Gaze server" in str(exc):
                 return self.t("Queued activity belongs to another Gaze server. Sign out there first.")
-            return str(exc)
+            return self.t(str(exc))
         return self.t("Connection error")
 
     def _schedule_updates(self):
@@ -809,7 +813,7 @@ class GazeWindow:
                 return
             self.api = GazeApi(self.url_var.get().strip())
         except ValueError as exc:
-            messagebox.showerror("Gaze", str(exc))
+            messagebox.showerror("Gaze", self.login_error(exc))
             return
         changed_server = self.collector.api.base_url != self.api.base_url
         self.collector.api = self.api

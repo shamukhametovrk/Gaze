@@ -151,5 +151,7 @@ def test_login_explains_authentication_and_server_compatibility_errors():
     assert app.login_error(ApiError(0, {"code": "api_version_missing"})) == "Gaze server did not report its API version"
     assert app.login_error(ApiError(404, {"code": "not_found"})) == "This address does not point to a Gaze API"
     app.language.value = "ru"
+    assert app.login_error(ValueError("Invalid Gaze server path")).startswith("Проверьте путь")
+    assert app.login_error(ValueError("Invalid Gaze server address")).startswith("Проверьте адрес")
     assert app.login_error(ApiError(0, {"code": "api_version_unsupported"})) == "Версия API сервера Gaze несовместима"
 

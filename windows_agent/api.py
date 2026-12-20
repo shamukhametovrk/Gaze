@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,13 +54,19 @@ class GazeApi:
     def _normalize_base_url(value: str) -> str:
         """Validate and normalize a user's instance URL (never an API path)."""
         raw = str(value).strip()
+        if not raw or any(c.isspace() or c in "\\?#" for c in raw):
+            raise ValueError("Invalid Gaze server address")
+        if "://" not in raw:
+            if raw.lower().startswith(("http:", "https:")):
+                raise ValueError("Invalid Gaze server address")
+            raw = "https://" + raw
         try:
             parts = urlsplit(raw)
             port = parts.port  # force validation of malformed ports
         except ValueError as exc:
             raise ValueError("Invalid Gaze server address") from exc
         host = (parts.hostname or "").lower()
-        if parts.scheme not in ("https", "http") or not host:
+        if parts.scheme not in ("https", "http") or not host or port == 0 or parts.netloc.endswith(":"):
             raise ValueError("Enter a complete HTTPS Gaze server address")
         local_http = parts.scheme == "http" and host in ("localhost", "127.0.0.1")
         if parts.scheme != "https" and not local_http:
@@ -73,10 +80,11 @@ class GazeApi:
             path = path[:-7].rstrip("/")
         elif path.endswith("/api"):
             path = path[:-4].rstrip("/")
-        if path or parts.query or parts.fragment:
-            raise ValueError("Enter the base Gaze address without a path")
+        if path and any(segment in (".", "..", "api") or not re.fullmatch(r"[A-Za-z0-9._~-]+", segment)
+                        for segment in path[1:].split("/")):
+            raise ValueError("Invalid Gaze server path")
         netloc = parts.netloc
-        normalized = urlunsplit((parts.scheme.lower(), netloc, "", "", ""))
+        normalized = urlunsplit((parts.scheme.lower(), netloc, path, "", ""))
         return normalized.rstrip("/")
 
     def check_api_version(self) -> int:
