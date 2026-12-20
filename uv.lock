@@ -270,7 +270,7 @@ wheels = [
 
 [[package]]
 name = "gaze-backend"
-version = "0.6.3"
+version = "0.6.4"
 source = { editable = "." }
 dependencies = [
     { name = "clickhouse-connect" },
