@@ -152,9 +152,8 @@ def test_400_422_isolate_rejected_rows(tmp_path):
              "ended_at": "2026-01-01T00:00:01Z", "end_reason": "target_closed"}
     store.add(event)
     collector.flush()
-    row = store.all()[0]
-    assert row["state"] == "rejected"
-    assert row["reason"] == "bad target"
+    assert store.all() == []
+    assert store.dropped_count == 1
 
 
 def test_offline_send_keeps_queue_and_collection_running(tmp_path):

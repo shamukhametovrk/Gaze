@@ -117,7 +117,7 @@ def test_old_invalid_session_response_cannot_clear_queue_after_new_login(tmp_pat
     sender = threading.Thread(target=collector.flush)
     sender.start()
     assert started.wait(1)
-    assert collector.logout() is False  # sender is stuck; local sign-out remains bounded
+    assert collector.logout() is True  # sign-out does not wait for the sender
     assert api.token is None and store.all() == []
     collector.login("password")
     store.add(event(store, "new.exe"))

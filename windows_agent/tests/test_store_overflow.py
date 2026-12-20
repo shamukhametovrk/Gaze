@@ -38,20 +38,22 @@ def test_full_database_keeps_newest_intervals_in_fifo_order(tmp_path, monkeypatc
     store.close()
 
 
-def test_rejection_under_pressure_evicts_oldest_across_states(tmp_path, monkeypatch):
+def test_rejection_under_pressure_removes_only_rejected_rows(tmp_path, monkeypatch):
     monkeypatch.setattr(store_module, "MAX_BYTES", 32 * 4096 + 1000)
     store = QueueStore(tmp_path / "queue.sqlite3")
     for index in range(140):
         store.add({"interval_id": str(index), "payload": "x" * 900})
     ids_before = [row["interval_id"] for row in store.all()]
+    dropped_before = store.dropped_count
     store.reject({ids_before[0]: "first rejection"})
     store.reject({key: "r" * 1024 for key in ids_before[-4:]})
     rows = store.all()
     ids_after = [row["interval_id"] for row in rows]
-    assert ids_after == ids_before[len(ids_before) - len(ids_after):]
-    assert len(ids_after) < len(ids_before)
-    assert rows[-1]["state"] == "rejected"
-    assert rows[-1]["reason"] == "r" * 1024
+    rejected = {ids_before[0], *ids_before[-4:]}
+    assert ids_after == [item for item in ids_before if item not in rejected]
+    assert all(row["state"] == "pending" for row in rows)
+    assert store.dropped_count == dropped_before + len(rejected)
+    assert {row["interval_id"] for row in store.rejection_log()} == rejected
     assert store.bytes_on_disk <= store_module.MAX_BYTES
     store.close()
 
@@ -62,7 +64,9 @@ def test_reopen_compacts_oversized_legacy_database(tmp_path, monkeypatch):
     store = QueueStore(path)
     for index in range(35):
         store.add({"interval_id": str(index), "payload": "x" * 6000})
-    store.reject({"34": "invalid"})
+    # Simulate the queue format used by older agents.
+    store.db.execute("UPDATE events SET state='rejected', reason='invalid' WHERE interval_id='34'")
+    store.db.commit()
     store.close()
 
     monkeypatch.setattr(store_module, "MAX_BYTES", 64 * 1024 + 1000)
@@ -70,10 +74,12 @@ def test_reopen_compacts_oversized_legacy_database(tmp_path, monkeypatch):
     reopened = QueueStore(path)
     rows = reopened.all()
     ids = [int(row["interval_id"]) for row in rows]
-    assert ids == list(range(35 - len(ids), 35))
+    assert ids == list(range(34 - len(ids), 34))
     assert 0 < len(ids) < 35
-    assert rows[-1]["state"] == "rejected"
+    assert all(row["state"] == "pending" for row in rows)
     assert reopened.dropped_count == 35 - len(ids)
+    assert any(row["interval_id"] == "34" and row["reason"] == "invalid"
+               for row in reopened.rejection_log())
     assert reopened.bytes_on_disk <= store_module.MAX_BYTES
     assert reopened.db.execute("PRAGMA max_page_count").fetchone()[0] == store_module.MAX_BYTES // reopened.page_size
     reopened.close()

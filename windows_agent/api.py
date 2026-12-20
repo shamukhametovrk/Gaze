@@ -95,6 +95,11 @@ class GazeApi:
         if authenticated and self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         req = urllib.request.Request(self.api_url + path, data=data, headers=headers, method=method)
+        # Queue senders receive a session-specific cancellation event. Check
+        # it at the network boundary, after request construction.
+        cancel = getattr(self, "_send_cancel", None)
+        if cancel is not None and cancel.is_set():
+            raise OSError("Activity request cancelled")
         try:
             with self._opener.open(req, timeout=timeout or self.timeout) as response:
                 raw = response.read()

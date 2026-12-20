@@ -5,12 +5,14 @@ import json
 import sqlite3
 import threading
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from functools import wraps
 
 MAX_BYTES = 10_000_000
 PAGE_SIZE = 4096
+REJECTION_LOG_LIMIT = 1000
 
 
 def synchronized(method):
@@ -26,8 +28,17 @@ class QueueStore:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
-        self.db = sqlite3.connect(self.path, check_same_thread=False)
+        self.db = sqlite3.connect(self.path, check_same_thread=False, timeout=0.25)
         self.db.execute("PRAGMA journal_mode=DELETE")
+        # A separate bounded journal keeps rejection metadata from evicting
+        # unrelated queued activity when the queue is full. ATTACH allows the
+        # deletion, loss counter and journal entry to commit atomically.
+        journal_path = self.path.with_name(self.path.name + ".rejections")
+        self.db.execute("ATTACH DATABASE ? AS rejection_log", (str(journal_path),))
+        self.db.execute("PRAGMA rejection_log.journal_mode=DELETE")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS rejection_log.entries(
+            seq INTEGER PRIMARY KEY AUTOINCREMENT, interval_id TEXT NOT NULL,
+            rejected_at TEXT NOT NULL, reason TEXT NOT NULL)""")
         self.page_size = self.db.execute("PRAGMA page_size").fetchone()[0]
         self.db.execute(f"PRAGMA max_page_count={MAX_BYTES // self.page_size}")
         self.db.execute("""CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
@@ -43,6 +54,13 @@ class QueueStore:
         self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('paused','0')")
         self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES('dropped_count','0')")
         self.db.commit()
+        self._cleanup_marker = self.path.with_name(self.path.name + ".clear-session")
+        self.finish_session_cleanup()
+        # Earlier agents retained rejected payloads in the queue. Migrate
+        # them once, counting each as a loss and retaining only metadata.
+        legacy = dict(self.db.execute("SELECT interval_id,reason FROM events WHERE state='rejected'"))
+        if legacy:
+            self.reject(legacy)
         # A legacy database can already exceed the requested page limit.
         # Compact it on open, then apply the limit again after shrinking.
         self._trim()
@@ -76,9 +94,22 @@ class QueueStore:
     @property
     @synchronized
     def dropped_count(self) -> int:
-        """Total intervals evicted from this local queue due to its size limit."""
+        """Total intervals lost to overflow or confirmed data rejection."""
         row = self.db.execute("SELECT value FROM meta WHERE key='dropped_count'").fetchone()
         return int(row[0]) if row else 0
+
+    @property
+    @synchronized
+    def pending_count(self) -> int:
+        return self.db.execute("SELECT COUNT(*) FROM events WHERE state='pending'").fetchone()[0]
+
+    @synchronized
+    def rejection_log(self) -> list[dict[str, str]]:
+        """Recent rejection metadata, newest first. Activity payloads are never stored."""
+        rows = self.db.execute(
+            "SELECT interval_id,rejected_at,reason FROM rejection_log.entries ORDER BY seq DESC"
+        ).fetchall()
+        return [dict(zip(("interval_id", "rejected_at", "reason"), row)) for row in rows]
 
     def _drop_oldest(self) -> bool:
         """Remove one oldest row and durably count the data loss."""
@@ -129,6 +160,16 @@ class QueueStore:
         return [json.loads(row[0]) for row in rows]
 
     @synchronized
+    def pending_ids(self, ids: list[str]) -> set[str]:
+        """Return still queued IDs from a send snapshot (at most 500)."""
+        if not ids:
+            return set()
+        placeholders = ",".join("?" for _ in ids)
+        return {row[0] for row in self.db.execute(
+            f"SELECT interval_id FROM events WHERE state='pending' AND interval_id IN ({placeholders})", ids
+        )}
+
+    @synchronized
     def all(self) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT seq,interval_id,payload,state,reason FROM events ORDER BY seq").fetchall()
         return [{"seq": r[0], "interval_id": r[1], "event": json.loads(r[2]), "state": r[3], "reason": r[4]} for r in rows]
@@ -140,19 +181,23 @@ class QueueStore:
 
     @synchronized
     def reject(self, ids_and_reasons: dict[str, str]) -> None:
-        rows = [(str(reason)[:1024], key) for key, reason in ids_and_reasons.items()]
-        while True:
-            try:
-                self.db.executemany("UPDATE events SET state='rejected',reason=? WHERE interval_id=?", rows)
-                self.db.commit()
-                self._trim()
-                return
-            except sqlite3.OperationalError as exc:
-                self.db.rollback()
-                if "full" not in str(exc).lower():
-                    raise
-                if not self._drop_oldest():
-                    return
+        timestamp = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        try:
+            with self.db:
+                for interval_id, reason in ids_and_reasons.items():
+                    deleted = self.db.execute("DELETE FROM events WHERE interval_id=?", (interval_id,)).rowcount
+                    if not deleted:
+                        continue
+                    self.db.execute(
+                        "INSERT INTO rejection_log.entries(interval_id,rejected_at,reason) VALUES(?,?,?)",
+                        (interval_id, timestamp, str(reason)[:1024]),
+                    )
+                    self.db.execute("UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='dropped_count'")
+                self.db.execute("""DELETE FROM rejection_log.entries WHERE seq NOT IN
+                    (SELECT seq FROM rejection_log.entries ORDER BY seq DESC LIMIT ?)""", (REJECTION_LOG_LIMIT,))
+        except Exception:
+            self.db.rollback()
+            raise
 
     @synchronized
     def clear(self) -> None:
@@ -160,8 +205,29 @@ class QueueStore:
         self.db.commit()
 
     @synchronized
-    def clear_session(self) -> None:
-        self.clear()
+    def clear_session(self) -> bool:
+        # A competing SQLite writer must not keep the local session alive.
+        # Finish a deferred wipe before this queue can be used by another login.
+        try:
+            with self.db:
+                self.db.execute("DELETE FROM events")
+                self.db.execute("DELETE FROM meta WHERE key='server_url'")
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", None) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
+            self._cleanup_marker.touch()
+            return False
+        self._cleanup_marker.unlink(missing_ok=True)
+        return True
+
+    @synchronized
+    def retry_session_cleanup(self) -> bool:
+        return not self._cleanup_marker.exists() or self.clear_session()
+
+    @synchronized
+    def finish_session_cleanup(self) -> None:
+        if not self.retry_session_cleanup():
+            raise RuntimeError("The previous session queue is still locked.")
 
     @property
     @synchronized
