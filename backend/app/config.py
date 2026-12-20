@@ -14,14 +14,20 @@ class Settings(BaseSettings):
 
     cookie_secure: bool = True
     cookie_name: str = "gaze_session"
-    cookie_path: str = "/api/v1"
+    cookie_path: str = "/api"
 
     clickhouse_url: str = "http://clickhouse:8123"
     clickhouse_db: str = "gaze"
     clickhouse_user: str = "default"
     clickhouse_password: SecretStr = SecretStr("")
 
-    api_prefix: str = "/api/v1"
+    api_prefix: str = "/api"
+
+    @field_validator("cookie_path")
+    @classmethod
+    def migrate_cookie_path(cls, value: str) -> str:
+        # Existing installations may retain the old environment setting.
+        return "/api" if value == "/api/v1" else value
 
     @field_validator("initial_password")
     @classmethod

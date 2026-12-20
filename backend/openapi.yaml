@@ -5,8 +5,11 @@ info:
   description: |
     HTTP API Gaze: вход, управление сессиями и смена пароля,
     приём и чтение интервалов активности.
+    Версия api_version в ответе /health изменяется только при несовместимых
+    изменениях контракта. Удаление методов и добавление обязательных параметров
+    запросов несовместимы. Добавление методов и необязательных полей сохраняет версию.
 servers:
-  - url: /api/v1
+  - url: /api
     description: API v1
 tags:
   - name: Сервис
@@ -18,6 +21,105 @@ tags:
   - name: Активность
     description: Приём и чтение исходных интервалов активности
 paths:
+  /backup/status:
+    get:
+      operationId: getBackupStatus
+      tags: [Сервис]
+      summary: Получить результат последней попытки резервного копирования
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      responses:
+        '200':
+          description: Состояние копирования
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [last_success, last_attempt]
+                properties:
+                  last_success: {type: [string, 'null'], format: date-time}
+                  last_attempt:
+                    type: [object, 'null']
+                    properties:
+                      time: {type: string, format: date-time}
+                      kind: {type: string}
+                      result: {type: string}
+                      error: {type: [string, 'null']}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /auth/collectors:
+    get:
+      operationId: listCollectors
+      tags: [Авторизация]
+      summary: Получить имена сборщиков
+      description: Без периода возвращает все известные сборщики. С периодом возвращает сборщики с активностью в этом периоде.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      parameters:
+        - name: from
+          in: query
+          schema: {type: string, format: date-time}
+        - name: to
+          in: query
+          schema: {type: string, format: date-time}
+      responses:
+        '200':
+          description: Список сборщиков
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CollectorIdentity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /auth/collectors/{collector_id}:
+    put:
+      operationId: renameCollector
+      tags: [Авторизация]
+      summary: Изменить имя сборщика
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      parameters:
+        - name: collector_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+      responses:
+        '200':
+          description: Новое имя
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collector_id, name]
+                properties:
+                  collector_id: {type: string, format: uuid}
+                  name: {type: string}
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Имя уже занято
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /health:
     get:
       operationId: getHealth
@@ -232,7 +334,7 @@ paths:
           description: Пароль изменён; сессии завершены или сохранены согласно revoke_all_sessions
           headers:
             Set-Cookie:
-              description: Очищает сессионную cookie веб-клиента с Path=/api/v1 и Max-Age=0 при revoke_all_sessions=true; при false cookie сохраняется
+              description: Очищает сессионную cookie веб-клиента с Path=/api и Max-Age=0 при revoke_all_sessions=true; при false cookie сохраняется
               schema:
                 type: string
         '401':
@@ -471,15 +573,22 @@ components:
       description: Сессионный токен Android-приложения, расширения браузера или Windows-агента, полученный при входе через POST /auth/sessions.
   headers:
     SessionCookie:
-      description: Для веб-клиента содержит HttpOnly cookie gaze_session без Domain, с Path=/api/v1 и SameSite=Lax; Secure применяется при HTTPS. JavaScript не может прочитать или удалить эту cookie.
+      description: Для веб-клиента содержит HttpOnly cookie gaze_session без Domain, с Path=/api и SameSite=Lax; Secure применяется при HTTPS. JavaScript не может прочитать или удалить эту cookie.
       schema:
         type: string
     ClearedSessionCookie:
-      description: Очищает gaze_session через Max-Age=0 с тем же Path=/api/v1; отправляется при cookie-аутентификации. Cookie без Domain создаётся и очищается на текущем хосте.
+      description: Очищает gaze_session через Max-Age=0 с тем же Path=/api; отправляется при cookie-аутентификации. Cookie без Domain создаётся и очищается на текущем хосте.
       schema:
         type: string
-      example: gaze_session=; Path=/api/v1; Max-Age=0; HttpOnly; Secure; SameSite=Lax
+      example: gaze_session=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=Lax
   schemas:
+    CollectorIdentity:
+      type: object
+      required: [collector_id, client_type, name]
+      properties:
+        collector_id: {type: string, format: uuid}
+        client_type: {type: string, enum: [android, browser_extension, windows_agent]}
+        name: {type: string}
     PasswordChangeCredentials:
       type: object
       required: [current_password, new_password]
@@ -495,6 +604,7 @@ components:
       additionalProperties: false
       required: [session_id, client_type, collector_id, created_at, last_used_at, expires_at]
       properties:
+        collector_name: {type: string}
         session_id:
           type: string
           format: uuid
@@ -536,6 +646,10 @@ components:
           then:
             required: [collector_id]
       properties:
+        client_variant:
+          type: string
+          enum: [chrome, edge]
+          description: Браузер расширения
         password:
           $ref: '#/components/schemas/Password'
         client_type:
@@ -571,6 +685,10 @@ components:
       additionalProperties: false
       required: [session_id, session_token]
       properties:
+        collector_name: {type: string}
+        collector_name_prompt:
+          type: boolean
+          description: При первом входе предлагает выбрать имя сборщика.
         session_id:
           type: string
           format: uuid

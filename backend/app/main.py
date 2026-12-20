@@ -41,8 +41,8 @@ app = FastAPI(
     title="Gaze API",
     version="0.6.3",
     description="API for authentication, sessions, and activity intervals.",
-    openapi_url="/api/v1/openapi.json",
-    docs_url="/api/v1/docs",
+    openapi_url="/api/openapi.json",
+    docs_url="/api/docs",
     redoc_url=None,
     lifespan=lifespan,
 )
@@ -55,13 +55,14 @@ MAINTENANCE_FILE = Path("/data/.maintenance")
 async def maintenance_gate(request: Request, call_next):
     # Even reads can renew sessions. Only public health and static web files
     # are needed for the deployment check.
-    if request.url.path.startswith("/api/") and request.url.path != "/api/v1/health" and MAINTENANCE_FILE.exists():
+    if request.url.path.startswith("/api/") and request.url.path not in {"/api/health", "/api/v1/health"} and MAINTENANCE_FILE.exists():
         return JSONResponse(status_code=503, content={"code": "maintenance", "message": "Service is under maintenance"})
     return await call_next(request)
 
 
+@app.get("/api/v1/health", include_in_schema=False, response_model=HealthResponse)
 @app.get(
-    "/api/v1/health",
+    "/api/health",
     tags=["Сервис"],
     summary="Проверить доступность API",
     response_model=HealthResponse,
@@ -83,7 +84,18 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
         "code": "validation_error" if exc.status_code == 422 else "internal_error",
         "message": str(detail),
     }
-    return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
+    return JSONResponse(status_code=exc.status_code, content=_bounded_error(body), headers=exc.headers)
+
+
+def _bounded_error(body: dict) -> dict:
+    """Limit human-readable messages while preserving machine codes."""
+    result = dict(body)
+    if isinstance(result.get("message"), str):
+        result["message"] = result["message"][:1024]
+    if isinstance(result.get("event_errors"), list):
+        result["event_errors"] = [_bounded_error(item) if isinstance(item, dict) else item
+                                  for item in result["event_errors"]]
+    return result
 
 
 @app.exception_handler(RequestValidationError)
@@ -97,10 +109,12 @@ async def request_validation_handler(_: Request, __: RequestValidationError) -> 
 def _include_routers() -> None:
     from .activity import router as activity_router
     from .auth import AuthError, auth_error_handler, router as auth_router
+    from .backup_status import router as backup_router
 
     app.add_exception_handler(AuthError, auth_error_handler)
-    app.include_router(auth_router, prefix="/api/v1")
-    app.include_router(activity_router, prefix="/api/v1")
+    for router in (auth_router, activity_router, backup_router):
+        app.include_router(router, prefix="/api")
+        app.include_router(router, prefix="/api/v1", include_in_schema=False)
 
 
 _include_routers()

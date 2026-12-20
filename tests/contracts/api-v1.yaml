@@ -1,0 +1,918 @@
+openapi: 3.1.0
+info:
+  title: Backend API
+  version: 0.6.3
+  description: |
+    HTTP API Gaze: вход, управление сессиями и смена пароля,
+    приём и чтение интервалов активности.
+servers:
+  - url: /api/v1
+    description: API v1
+tags:
+  - name: Сервис
+    description: Проверка доступности
+  - name: Авторизация
+    description: >-
+      Вход, управление сессиями и смена пароля.
+      Учётная запись создаётся при развёртывании.
+  - name: Активность
+    description: Приём и чтение исходных интервалов активности
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Сервис]
+      summary: Проверить доступность API
+      security: []
+      responses:
+        '200':
+          description: Сервис доступен; api_version обозначает версию контракта API, а не выпуска Gaze.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, api_version]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+                  api_version:
+                    type: integer
+                    const: 1
+                    description: Версия контракта API; не является версией выпуска Gaze.
+
+  /auth/sessions:
+    get:
+      operationId: listCollectorSessions
+      tags: [Авторизация]
+      summary: Получить сессии сборщиков
+      description: >-
+        Возвращает действующие сессии Android-приложений, расширений браузера
+        и Windows-агентов, включая клиентов без связи. Веб-сессии, истёкшие и
+        завершённые сессии в список не входят. Порядок: created_at, затем session_id,
+        по возрастанию. Токены и их хеши не возвращаются.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      responses:
+        '200':
+          description: Список сессий сборщиков; items пуст, если сессий нет
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CollectorSession'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    delete:
+      operationId: revokeAllCollectorSessions
+      tags: [Авторизация]
+      summary: Завершить все сессии сборщиков
+      description: >-
+        Завершает все сессии сборщиков и удаляет их из списка, включая текущую,
+        если запрос пришёл от Android-приложения. Веб-сессии сохраняются.
+        Если сессий сборщиков нет, операция также успешна. Принятая история
+        активности не удаляется. Сборщик без связи узнает об отзыве при обращении
+        к API; после обнаружения отзыва прекращает сбор и удаляет локальные
+        данные сессии и всю неподтверждённую активность.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      responses:
+        '204':
+          description: Все сессии сборщиков завершены и удалены из списка
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+    post:
+      operationId: createSession
+      tags: [Авторизация]
+      summary: Войти по паролю и создать сессию
+      description: >-
+        Каждый клиент создаёт собственную сессию по паролю,
+        указывая client_type. Веб-клиент получает токен в cookie; остальные клиенты — в теле ответа.
+        Для сборщика при входе также передаётся постоянный collector_id экземпляра сборщика.
+        Каждый экземпляр сборщика создаёт собственный ID и сохраняет его между сессиями;
+        Windows-агент и расширение браузера на одном ПК используют разные ID.
+        Сессия истекает после 90 дней бездействия; успешный защищённый запрос продлевает
+        её срок на 90 дней от текущего времени.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionStartRequest'
+      responses:
+        '201':
+          description: Сессия создана
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/SessionCookie'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionCreated'
+        '401':
+          $ref: '#/components/responses/InvalidPassword'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+
+  /auth/sessions/current:
+    delete:
+      operationId: revokeCurrentSession
+      tags: [Авторизация]
+      summary: Завершить текущую сессию
+      description: >-
+        По команде «Выйти» сборщик прекращает сбор, отбрасывает незавершённый
+        интервал и очищает очередь без отправки.
+        Затем сборщик запрашивает завершение сессии, если общий лимит выхода
+        в три секунды с момента команды ещё не истёк. По истечении лимита
+        сборщик прекращает ожидание. Локальный токен удаляется независимо от ответа.
+        Без подтверждения завершения серверная сессия может оставаться действующей.
+        Принятая история активности не удаляется.
+
+        Веб-клиент завершает выход только после 204 или 401 с session_invalid.
+        Сервер в обоих случаях очищает HttpOnly cookie. Веб-клиент ждёт ответ
+        не более трёх секунд; при недоступности сервера или потере ответа показывает
+        «Ошибка подключения» и не сообщает об успешном выходе. Состояние серверной
+        сессии при потере ответа неизвестно. Постоянная локальная отметка выхода
+        и отложенный запрос не создаются; повтор выполняется по новой команде пользователя.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      responses:
+        '204':
+          description: Сессия завершена; сессия сборщика удалена из списка
+          headers:
+            Set-Cookie:
+              $ref: '#/components/headers/ClearedSessionCookie'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/sessions/{session_id}:
+    delete:
+      operationId: revokeCollectorSession
+      tags: [Авторизация]
+      summary: Завершить выбранную сессию сборщика
+      description: >-
+        Завершает выбранную сессию сборщика и удаляет её из списка.
+        Допускается завершить текущую сессию Android-приложения.
+        Для веб-сессии, отсутствующей, истёкшей или уже завершённой сессии возвращается 404.
+        Принятая история активности сохраняется. Обнаружив отзыв, сборщик
+        прекращает сбор и удаляет локальные данные сессии и неподтверждённую
+        активность; эти данные не отправляются после нового входа.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Выбранная сессия завершена и удалена из списка
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/SessionNotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/password:
+    put:
+      operationId: changePassword
+      tags: [Авторизация]
+      summary: Изменить пароль
+      description: |
+        Повторно проверяет текущий пароль и политику нового пароля, затем меняет пароль.
+        При revoke_all_sessions=true завершает все сессии, включая текущую;
+        при false сохраняет действующие сессии. Принятая история не удаляется.
+
+        Перед вопросом о завершении сессий клиент проверяет пароли через
+        POST /auth/password/validate. Успех предварительной проверки не заменяет
+        проверку при изменении: текущий пароль или сессия могли измениться.
+
+        Проверка сессии выполняется до проверки текущего пароля. Ошибки 401 и 422
+        не меняют пароль и не отзывают сессии. Код invalid_current_password позволяет
+        повторить ввод в форме; session_invalid означает, что требуется новый вход.
+        При password_policy_violation форма остаётся открытой для другого нового пароля.
+
+        Потеря ответа или сбой сервера не подтверждают результат: пароль и состояние
+        сессий могли измениться. Клиент не сообщает об успехе без подтверждения.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/PasswordChangeCredentials'
+                - type: object
+                  required: [revoke_all_sessions]
+                  properties:
+                    revoke_all_sessions:
+                      type: boolean
+                      description: Ответ на вопрос «Завершить все активные сессии?»; true — «Да», false — «Нет»
+      responses:
+        '204':
+          description: Пароль изменён; сессии завершены или сохранены согласно revoke_all_sessions
+          headers:
+            Set-Cookie:
+              description: Очищает сессионную cookie веб-клиента с Path=/api/v1 и Max-Age=0 при revoke_all_sessions=true; при false cookie сохраняется
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/PasswordChangeUnauthorized'
+        '422':
+          $ref: '#/components/responses/PasswordChangeValidationError'
+
+  /auth/password/validate:
+    post:
+      operationId: validatePasswordChange
+      tags: [Авторизация]
+      summary: Проверить пароли перед изменением
+      description: >-
+        Проверяет текущий пароль и соответствие нового политике, не меняя пароль
+        и не завершая сессии. После 204 клиент показывает вопрос о завершении
+        всех активных сессий и передаёт ответ вместе с паролями в PUT /auth/password.
+        Проверка сессии предшествует проверке текущего пароля.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeCredentials'
+      responses:
+        '204':
+          description: Текущий пароль верен и новый соответствует политике; пароль не изменён, сессии не завершены
+        '401':
+          $ref: '#/components/responses/PasswordChangeUnauthorized'
+        '422':
+          $ref: '#/components/responses/PasswordChangeValidationError'
+
+  /activity-intervals/batch:
+    post:
+      operationId: ingestActivityIntervals
+      tags: [Активность]
+      summary: Передать интервалы активности
+      description: |
+        Клиент сохраняет события в локальной очереди с неизменёнными ID и значениями всех полей до подтверждения приёма,
+        кроме описанных ниже случаев завершения сессии и переполнения очереди.
+
+        При непрерывной активности сборщик завершает интервал не позднее чем
+        через 60 секунд после его начала с end_reason=periodic_flush. Продолжение
+        получает новый interval_id и начинается в момент окончания предыдущей части.
+        Отправка новых частей не изменяет ранее сформированные интервалы.
+
+        После аварии незавершённый интервал отбрасывается. Новый начинается
+        с фактического возобновления сбора; время до перезапуска не восстанавливается.
+        Ранее сохранённые завершённые интервалы остаются в очереди и при повторной
+        отправке сохраняют прежние ID и содержимое. Перезапуск не отменяет правила
+        очистки очереди и изоляции ошибочных данных.
+
+        Гарантии приёма:
+
+        - Пакет содержит от 1 до 500 событий. Авторизация и проверка всех событий выполняются до начала записи.
+        - `204` подтверждает, что все события пакета сохранены в ClickHouse и доступны через GET /activity-intervals с подходящими фильтрами. После этого клиент удаляет подтверждённые события из локальной очереди. Подтверждение постановки в фоновую очередь не считается успешным приёмом.
+        - При `400`, `401` или `422` этот запрос не записывает ни одного события. События, принятые ранее, сохраняются.
+        - При `5xx`, тайм-ауте или потере ответа результат неизвестен: пакет мог быть записан полностью, частично или не записан вовсе. Если клиент продолжает работу с сессией, он сохраняет неподтверждённые события и повторяет их отправку с прежними ID и значениями полей, кроме событий, удалённых по правилам очистки ниже. Атомарность записи при сбое не гарантируется.
+
+        Исключения для очистки локальной очереди:
+
+        - При выходе из аккаунта сборщик отбрасывает текущий интервал и очищает очередь без отправки до запроса завершения сессии.
+        - При обнаружении отзыва или истечения сессии, в том числе по `401` с кодом session_invalid, сборщик останавливает сбор и удаляет локальные данные сессии и всю неподтверждённую активность. Она не отправляется после нового входа.
+        - Лимит постоянного хранилища очереди — 10 000 000 байт с учётом индексов и свободных страниц. Временные файлы, внешние настройки и журналы не учитываются. При переполнении клиент удаляет старейшие записи в порядке поступления и продолжает сбор.
+        - Очистка локальной очереди не удаляет уже принятую Gaze историю.
+
+        Обработка некорректных данных:
+
+        - Ответы 400 и 422 содержат event_errors: индексы всех ошибочных событий в исходном events, начиная с нуля, и причины отказа. Весь пакет отклонён, включая корректные события.
+        - При непустом event_errors клиент удаляет только указанные ошибочные события, записывает время и причину каждого отказа в журнал и увеличивает счётчик потерь. Остальные события отправляются с прежними ID и содержимым.
+        - Если ответ об ошибке данных не указывает события, клиент делит пакет и повторяет отправку частей отдельно. Отклонённое одиночное событие обрабатывается как ошибочное. При временной недоступности API клиент сохраняет очередь.
+        - При выходе, обнаружении отзыва или истечения сессии клиент очищает очередь.
+
+        Гарантии повторной отправки:
+
+        - Клиент создаёт `interval_id` один раз на интервал. Повтор с тем же ID и неизменёнными значениями всех полей допустим как внутри одного пакета, так и в разных запросах.
+        - Повторы представляют одну логическую запись при чтении, в том числе сразу после `204`; ожидать фоновой дедупликации не требуется. Пакет, содержащий только повторы или смесь новых событий и повторов, подтверждается тем же `204`.
+        - Отправка другого содержимого под прежним `interval_id` нарушает контракт. Проверка такого конфликта и ответ `409` не предусмотрены; результат чтения для такого ID не определён.
+
+        `received_at` выставляет сервер; при повторной доставке это поле может измениться и не обозначает обязательно первый или последний приём. `source` должен соответствовать типу клиента, а `collector_id` события — сессии.
+      security:
+        - sessionBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  description: От 1 до 500 событий в одном пакете.
+                  items:
+                    $ref: '#/components/schemas/ActivityIntervalInput'
+      responses:
+        '204':
+          description: Все события пакета сохранены и доступны для чтения без логических дублей; клиент может удалить пакет из локальной очереди
+        '400':
+          $ref: '#/components/responses/InvalidBatchEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/InvalidBatchRequest'
+        '5XX':
+          description: >-
+            Сбой при обработке пакета. Результат записи неизвестен: пакет мог быть
+            записан полностью, частично или не записан вовсе. Если клиент продолжает работу
+            с сессией, он сохраняет неподтверждённые события и повторяет отправку с прежними interval_id
+            и значениями всех полей. При завершении сессии и переполнении очереди применяются исключения
+            очистки очереди из описания операции. code=internal_error.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      code:
+                        const: internal_error
+
+  /activity-intervals:
+    get:
+      operationId: listActivityIntervals
+      tags: [Активность]
+      summary: Получить интервалы активности
+      description: |
+        Возвращает исходные интервалы за заданный временной диапазон.
+
+        Правила выборки:
+
+        - Диапазон полуоткрытый: `[from, to)`. Выбираются интервалы, где `started_at < to` и `ended_at > from`.
+        - `from` должен быть раньше `to`; даты принимаются в RFC 3339 и приводятся к UTC.
+        - В ответе остаются исходные `started_at` и `ended_at`; интервал не обрезается по границам диапазона.
+        - Интервалы разных экземпляров сборщиков не объединяются и могут пересекаться, в том числе на одном устройстве.
+        - Повторы события с тем же `interval_id` и неизменённым содержимым возвращаются как одна логическая запись, в том числе сразу после подтверждения приёма. `received_at` при повторной доставке может измениться.
+        - Сортировка: `started_at`, затем `interval_id`, по возрастанию.
+        - Для следующей страницы передавайте `next_cursor` и те же фильтры. Новые поступившие записи могут потребовать начать чтение заново.
+      security:
+        - sessionCookie: []
+        - sessionBearer: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: collector_id
+          in: query
+          required: false
+          description: Оставить интервалы указанного экземпляра сборщика по его collector_id.
+          schema:
+            type: string
+            format: uuid
+        - name: source
+          in: query
+          required: false
+          description: Оставить интервалы указанного источника.
+          schema:
+            $ref: '#/components/schemas/ActivitySource'
+        - name: target_type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TargetType'
+        - name: target_id
+          in: query
+          required: false
+          description: Точное совпадение с сохранённым target_id.
+          schema:
+            type: string
+        - name: end_reason
+          in: query
+          required: false
+          description: Оставить интервалы с указанной причиной завершения.
+          schema:
+            $ref: '#/components/schemas/EndReason'
+        - name: limit
+          in: query
+          required: false
+          description: Максимальное число записей в ответе.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 100
+        - name: cursor
+          in: query
+          required: false
+          description: Курсор из next_cursor предыдущего ответа; используется вместе с теми же фильтрами.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Страница исходных интервалов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ActivityIntervalsPage'
+        '400':
+          description: Некорректный курсор; code=invalid_cursor
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Error'
+                  - properties:
+                      code:
+                        const: invalid_cursor
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: gaze_session
+      description: Сессионная cookie веб-клиента, полученная при входе через POST /auth/sessions.
+    sessionBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque session token
+      description: Сессионный токен Android-приложения, расширения браузера или Windows-агента, полученный при входе через POST /auth/sessions.
+  headers:
+    SessionCookie:
+      description: Для веб-клиента содержит HttpOnly cookie gaze_session без Domain, с Path=/api/v1 и SameSite=Lax; Secure применяется при HTTPS. JavaScript не может прочитать или удалить эту cookie.
+      schema:
+        type: string
+    ClearedSessionCookie:
+      description: Очищает gaze_session через Max-Age=0 с тем же Path=/api/v1; отправляется при cookie-аутентификации. Cookie без Domain создаётся и очищается на текущем хосте.
+      schema:
+        type: string
+      example: gaze_session=; Path=/api/v1; Max-Age=0; HttpOnly; Secure; SameSite=Lax
+  schemas:
+    PasswordChangeCredentials:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          format: password
+          description: Текущий пароль; неверное значение даёт invalid_current_password
+        new_password:
+          $ref: '#/components/schemas/Password'
+    CollectorSession:
+      type: object
+      additionalProperties: false
+      required: [session_id, client_type, collector_id, created_at, last_used_at, expires_at]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        client_type:
+          type: string
+          enum: [android, browser_extension, windows_agent]
+        collector_id:
+          type: string
+          format: uuid
+          description: Экземпляр сборщика, связанный с сессией
+        created_at:
+          type: string
+          format: date-time
+          description: Время создания сессии в UTC
+        last_used_at:
+          type: string
+          format: date-time
+          description: Время последнего успешного защищённого запроса в UTC; до первого запроса равно created_at
+        expires_at:
+          type: string
+          format: date-time
+          description: Текущее время истечения сессии в UTC
+    Password:
+      type: string
+      format: password
+      minLength: 15
+      maxLength: 128
+      description: >-
+        От 15 до 128 кодовых точек Unicode. Пробелы и любые символы допустимы;
+        требований к составу пароля нет.
+    SessionStartRequest:
+      type: object
+      required: [password, client_type]
+      allOf:
+        - if:
+            properties:
+              client_type:
+                enum: [android, browser_extension, windows_agent]
+          then:
+            required: [collector_id]
+      properties:
+        password:
+          $ref: '#/components/schemas/Password'
+        client_type:
+          type: string
+          enum: [web, android, browser_extension, windows_agent]
+        collector_id:
+          type: string
+          format: uuid
+          description: >-
+            Обязателен для клиента-сборщика. Постоянный UUID экземпляра сборщика,
+            созданный им самостоятельно и сохраняемый между сессиями.
+            Windows-агент и расширение браузера на одном ПК используют разные ID.
+    SessionCreated:
+      oneOf:
+        - $ref: '#/components/schemas/WebSessionCreated'
+        - $ref: '#/components/schemas/CollectorSessionCreated'
+      description: >-
+        Для client_type=web возвращается WebSessionCreated и токен передаётся
+        только в cookie. Для клиента-сборщика возвращается CollectorSessionCreated
+        с обязательным session_token в теле ответа.
+    WebSessionCreated:
+      type: object
+      additionalProperties: false
+      required: [session_id]
+      not:
+        required: [session_token]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+    CollectorSessionCreated:
+      type: object
+      additionalProperties: false
+      required: [session_id, session_token]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        session_token:
+          type: string
+          minLength: 1
+          description: Сессионный токен клиента-сборщика.
+    ActivityIntervalInput:
+      type: object
+      additionalProperties: false
+      required:
+        - interval_id
+        - collector_id
+        - source
+        - target_type
+        - target_id
+        - measurement_basis
+        - started_at
+        - ended_at
+        - end_reason
+      properties:
+        interval_id:
+          type: string
+          format: uuid
+          description: Логический UUIDv4 интервала; при повторе клиент сохраняет ID и значения всех полей события. Такие повторы возвращаются как одна логическая запись. Другие данные под тем же ID не поддерживаются.
+        collector_id:
+          type: string
+          format: uuid
+          description: Постоянный UUID экземпляра сборщика; должен совпадать с collector_id его сессии.
+        source:
+          $ref: '#/components/schemas/ActivitySource'
+        target_type:
+          $ref: '#/components/schemas/TargetType'
+        target_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Для Windows — имя исполняемого файла без пути в нижнем регистре; для Android — имя пакета; для браузера — hostname в нижнем регистре с поддоменами, без пути, параметров и фрагмента.
+        measurement_basis:
+          type: string
+          enum:
+            - android_app_foreground
+            - active_tab_in_focused_window
+            - windows_foreground_process
+          description: >-
+            Должно соответствовать сочетанию source и target_type:
+            android + application = android_app_foreground;
+            browser_extension + website = active_tab_in_focused_window;
+            windows_agent + application = windows_foreground_process.
+        started_at:
+          type: string
+          format: date-time
+          description: Начало интервала; должно быть раньше ended_at. Передаётся с часовым поясом и сохраняется в UTC.
+        ended_at:
+          type: string
+          format: date-time
+          description: Конец интервала. Передаётся с часовым поясом и сохраняется в UTC. Длительность интервала — не более 60 секунд.
+        end_reason:
+          $ref: '#/components/schemas/EndReason'
+      allOf:
+        - if:
+            properties:
+              source: { const: android }
+          then:
+            properties:
+              target_type: { const: application }
+              measurement_basis: { const: android_app_foreground }
+        - if:
+            properties:
+              source: { const: browser_extension }
+          then:
+            properties:
+              target_type: { const: website }
+              measurement_basis: { const: active_tab_in_focused_window }
+        - if:
+            properties:
+              source: { const: windows_agent }
+          then:
+            properties:
+              target_type: { const: application }
+              measurement_basis: { const: windows_foreground_process }
+    ActivityInterval:
+      type: object
+      additionalProperties: false
+      required:
+        - interval_id
+        - collector_id
+        - source
+        - target_type
+        - target_id
+        - measurement_basis
+        - started_at
+        - ended_at
+        - end_reason
+        - received_at
+      properties:
+        interval_id:
+          type: string
+          format: uuid
+          description: Логический UUIDv4 интервала.
+        collector_id:
+          type: string
+          format: uuid
+          description: Постоянный UUID экземпляра сборщика, передавшего интервал.
+        source:
+          $ref: '#/components/schemas/ActivitySource'
+        target_type:
+          $ref: '#/components/schemas/TargetType'
+        target_id:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Для Windows — имя исполняемого файла без пути в нижнем регистре; для Android — имя пакета; для браузера — hostname в нижнем регистре с поддоменами, без пути, параметров и фрагмента.
+        measurement_basis:
+          type: string
+          enum: [android_app_foreground, active_tab_in_focused_window, windows_foreground_process]
+        started_at:
+          type: string
+          format: date-time
+        ended_at:
+          type: string
+          format: date-time
+        end_reason:
+          $ref: '#/components/schemas/EndReason'
+        received_at:
+          type: string
+          format: date-time
+          description: Время одного из приёмов события сервером в UTC. При повторной доставке может измениться; не гарантируется время первого или последнего приёма. Не используется как идентификатор события или курсор чтения.
+      allOf:
+        - if:
+            properties:
+              source: { const: android }
+          then:
+            properties:
+              target_type: { const: application }
+              measurement_basis: { const: android_app_foreground }
+        - if:
+            properties:
+              source: { const: browser_extension }
+          then:
+            properties:
+              target_type: { const: website }
+              measurement_basis: { const: active_tab_in_focused_window }
+        - if:
+            properties:
+              source: { const: windows_agent }
+          then:
+            properties:
+              target_type: { const: application }
+              measurement_basis: { const: windows_foreground_process }
+    ActivityIntervalsPage:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ActivityInterval'
+        next_cursor:
+          type: [string, 'null']
+          description: Курсор следующей страницы или null, если записей больше нет.
+    ActivitySource:
+      type: string
+      enum: [android, browser_extension, windows_agent]
+    EndReason:
+      type: string
+      description: >-
+        periodic_flush — периодическое завершение части непрерывной активности;
+        device_locked и system_sleep — завершение при блокировке и сне.
+        Windows-агент и расширение браузера не используют тайм-аут по отсутствию
+        ввода с клавиатуры или мыши: видео и чтение продолжают учитываться,
+        пока выполняется условие переднего плана или фокуса вкладки.
+      enum:
+        - periodic_flush
+        - target_changed
+        - target_closed
+        - browser_closed
+        - focus_lost
+        - screen_off
+        - device_locked
+        - system_sleep
+        - session_ended
+        - collector_stopped
+        - permission_revoked
+        - unknown
+    TargetType:
+      type: string
+      enum: [application, website]
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: Стабильный машинный код; клиент различает ошибки по нему, а не по message
+          enum:
+            - invalid_password
+            - session_invalid
+            - invalid_current_password
+            - password_policy_violation
+            - validation_error
+            - invalid_event
+            - too_many_requests
+            - invalid_cursor
+            - session_not_found
+            - internal_error
+        message:
+          type: string
+          maxLength: 1024
+          description: Пояснение для пользователя длиной не более 1024 кодовых точек Unicode; поле code передаётся целиком
+    BatchEventError:
+      type: object
+      required: [index, code, message]
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          description: Индекс ошибочного события в исходном events, меньше длины этого массива
+        code:
+          type: string
+          enum: [invalid_event, validation_error]
+        message:
+          type: string
+          maxLength: 1024
+          description: Пояснение для пользователя длиной не более 1024 кодовых точек Unicode; поле code передаётся целиком
+    BatchError:
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          required: [event_errors]
+          properties:
+            code:
+              enum: [invalid_event, validation_error]
+            event_errors:
+              type: array
+              description: Ошибки событий; пустой массив означает ошибку структуры запроса без локализации по событиям
+              items:
+                $ref: '#/components/schemas/BatchEventError'
+          if:
+            properties:
+              code:
+                const: invalid_event
+          then:
+            properties:
+              event_errors:
+                minItems: 1
+  responses:
+    InvalidPassword:
+      description: Неверный пароль; code=invalid_password. Новая сессия не создана; клиент позволяет повторить вход
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    const: invalid_password
+    Unauthorized:
+      description: Сессия отсутствует, истекла или отозвана; code=session_invalid. Клиент прекращает её использование и требует нового входа
+      headers:
+        Set-Cookie:
+          $ref: '#/components/headers/ClearedSessionCookie'
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    const: session_invalid
+    PasswordChangeUnauthorized:
+      description: >-
+        code=session_invalid — сессия отсутствует, истекла или отозвана; требуется вход.
+        code=invalid_current_password — сессия действует, но текущий пароль неверен;
+        форма остаётся открытой для повторного ввода.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    enum: [session_invalid, invalid_current_password]
+    PasswordChangeValidationError:
+      description: >-
+        code=password_policy_violation — новый пароль не соответствует политике;
+        форма остаётся открытой. code=validation_error — некорректная структура запроса.
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    enum: [password_policy_violation, validation_error]
+    SessionNotFound:
+      description: Сессия сборщика не найдена, истекла или уже завершена либо указана веб-сессия; code=session_not_found
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    const: session_not_found
+    ValidationError:
+      description: Ошибка валидации запроса; code=validation_error
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    const: validation_error
+    InvalidBatchEvent:
+      description: Нарушены временные границы интервала, включая длительность более 60 секунд, либо сочетание source, target_type и measurement_basis или принадлежность сборщика сессии; code=invalid_event. event_errors указывает все ошибочные события, ни одно событие пакета не записано
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BatchError'
+              - properties:
+                  code:
+                    const: invalid_event
+    InvalidBatchRequest:
+      description: Структура запроса или события не соответствует схеме; code=validation_error. event_errors указывает ошибки событий либо пуст при ошибке всего запроса. Ни одно событие пакета не записано
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BatchError'
+              - properties:
+                  code:
+                    const: validation_error
+    TooManyRequests:
+      description: Превышено допустимое число попыток; code=too_many_requests
+      content:
+        application/json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Error'
+              - properties:
+                  code:
+                    const: too_many_requests

@@ -90,9 +90,10 @@ def init_activity_db(settings: Any):
 
 
 def _json_error(status: int, code: str, message: str, event_errors: list[dict] | None = None):
-    body: dict[str, Any] = {"code": code, "message": message}
+    body: dict[str, Any] = {"code": code, "message": message[:1024]}
     if event_errors is not None:
-        body["event_errors"] = event_errors
+        body["event_errors"] = [{**item, "message": item["message"][:1024]} if isinstance(item.get("message"), str) else item
+                                for item in event_errors]
     return JSONResponse(status_code=status, content=body)
 
 

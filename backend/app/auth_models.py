@@ -7,6 +7,7 @@ import os
 import secrets
 import sqlite3
 import threading
+import uuid
 from concurrent.futures import Future
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
@@ -89,7 +90,7 @@ class AuthStore:
         return db
 
     def initialize(self, initial_password: str | None = None) -> None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS owner_account (
                     owner_id INTEGER PRIMARY KEY CHECK(owner_id = 1),
@@ -111,7 +112,25 @@ class AuthStore:
                           (client_type <> 'web' AND collector_id IS NOT NULL))
                 );
                 CREATE INDEX IF NOT EXISTS idx_auth_sessions_live ON auth_sessions(revoked_at, expires_at, created_at, session_id);
+                CREATE INDEX IF NOT EXISTS idx_auth_sessions_collector ON auth_sessions(collector_id);
+                CREATE TABLE IF NOT EXISTS collectors (
+                    collector_id TEXT PRIMARY KEY,
+                    client_type TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    name_key TEXT NOT NULL UNIQUE
+                );
             """)
+            # Preserve identities from all sessions, including expired and revoked ones.
+            db.execute("BEGIN IMMEDIATE")
+            for old in db.execute(
+                "SELECT collector_id,client_type FROM auth_sessions WHERE collector_id IS NOT NULL "
+                "GROUP BY collector_id ORDER BY MIN(created_at),collector_id"
+            ).fetchall():
+                canonical_id = str(uuid.UUID(old["collector_id"]))
+                if canonical_id != old["collector_id"]:
+                    db.execute("UPDATE auth_sessions SET collector_id=? WHERE collector_id=?",
+                               (canonical_id, old["collector_id"]))
+                self.ensure_collector(db, canonical_id, old["client_type"])
             row = db.execute("SELECT 1 FROM owner_account WHERE owner_id=1").fetchone()
             if not row and initial_password is None:
                 raise RuntimeError("An initial password is required for a new Gaze instance")
@@ -121,15 +140,38 @@ class AuthStore:
                            (hash_password(initial_password), now, now))
 
     def password_hash(self) -> str | None:
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
             row = db.execute("SELECT password_hash FROM owner_account WHERE owner_id=1").fetchone()
             return row[0] if row else None
 
-    def create_session(self, session_id: str, token_hash: str, client_type: str, collector_id: str | None, now: str) -> None:
+    @staticmethod
+    def ensure_collector(db: sqlite3.Connection, collector_id: str, client_type: str,
+                         variant: str | None = None) -> str:
+        """Allocate a unique name inside the caller's write transaction."""
+        existing = db.execute("SELECT name FROM collectors WHERE collector_id=?", (collector_id,)).fetchone()
+        if existing:
+            return existing["name"]
+        prefix = {"windows_agent": "Windows", "android": "Android",
+                  "browser_extension": {"chrome": "Chrome", "edge": "Edge"}.get(variant, "Browser")}[client_type]
+        number = 1
+        while True:
+            name = f"{prefix} {number}"
+            if not db.execute("SELECT 1 FROM collectors WHERE name_key=?", (name.casefold(),)).fetchone():
+                db.execute("INSERT INTO collectors VALUES(?,?,?,?)", (collector_id, client_type, name, name.casefold()))
+                return name
+            number += 1
+
+    def create_session(self, session_id: str, token_hash: str, client_type: str, collector_id: str | None, now: str,
+                       variant: str | None = None) -> tuple[str | None, bool]:
         expires = iso_utc(datetime.fromisoformat(now.replace("Z", "+00:00")) + timedelta(days=SESSION_DAYS))
-        with self.connect() as db:
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            is_new = bool(collector_id and not db.execute(
+                "SELECT 1 FROM collectors WHERE collector_id=?", (collector_id,)).fetchone())
+            name = self.ensure_collector(db, collector_id, client_type, variant) if collector_id else None
             db.execute("INSERT INTO auth_sessions VALUES(?,1,?,?,?,?,?,?,NULL)",
                        (session_id, token_hash, client_type, collector_id, now, now, expires))
+            return name, is_new
 
     def authenticate(self, token: str, now: str) -> dict[str, Any] | None:
         # Group requests already waiting for SQLite into one durable commit.

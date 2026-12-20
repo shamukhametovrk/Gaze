@@ -11,7 +11,7 @@ def test_health_is_public_and_reports_api_version():
 
 
 def test_health_openapi_declares_integer_api_version_one():
-    operation = app.openapi()["paths"]["/api/v1/health"]["get"]
+    operation = app.openapi()["paths"]["/api/health"]["get"]
     response_schema = operation["responses"]["200"]["content"]["application/json"]["schema"]
     health_schema = app.openapi()["components"]["schemas"][response_schema["$ref"].split("/")[-1]]
 
