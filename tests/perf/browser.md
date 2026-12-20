@@ -19,6 +19,6 @@ node tests/perf/browser.mjs
 ```
 
 The default URL is `http://127.0.0.1:19800`. Set `GAZE_URL` to override it.
-Each run prints individual measurements and minimum, median and maximum in
+Each run prints individual measurements and minimum, median (p50), p95, p99 and maximum in
 milliseconds. Missing daily activity causes a timeout because there are no
 totals to measure. No server is started by this script.

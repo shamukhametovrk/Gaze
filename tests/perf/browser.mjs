@@ -90,13 +90,16 @@ try {
     const historyMs = await renderedElapsed('history', '.activity-table tbody tr')
     // Both timings end at the same rendered page.
     const navigationMs = await page.evaluate(() => +(performance.now() - window.__gazePerfMarks.navigation).toFixed(1))
+    if (await page.locator('.activity-table tbody tr').count() !== 100) {
+      throw new Error('Expected 100 history rows')
+    }
     samples.history.push(historyMs)
     samples.historyFromNavigation.push(navigationMs)
     console.log(JSON.stringify({ run: i + 1, yesterdayMs: samples.yesterday[i], historyMs, historyFromNavigationMs: navigationMs }))
   }
   for (const [name, values] of Object.entries(samples)) {
     const sorted = [...values].sort((a, b) => a - b)
-    console.log(JSON.stringify({ metric: name, unit: 'ms', samples: values, min: sorted[0], median: sorted[2], max: sorted[4] }))
+    console.log(JSON.stringify({ metric: name, unit: 'ms', samples: values, min: sorted[0], median: sorted[2], p50: sorted[2], p95: sorted[4], p99: sorted[4], max: sorted[4] }))
   }
   // Release the web session created by this run.
   await page.request.delete(baseURL + '/api/v1/auth/sessions/current')

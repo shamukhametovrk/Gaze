@@ -1,6 +1,6 @@
 """Local API load test. Requires httpx and INITIAL_PASSWORD.
 
-Run: python tests/perf/load.py --url http://127.0.0.1:19800/api/v1 --rounds 20
+Run: python tests/perf/load.py --url http://127.0.0.1:19800/api/v1 --rounds 30
 Creates up to ten collector sessions and writes one interval per collector per round.
 Sessions are revoked on exit; inserted intervals remain in the test database.
 """
@@ -107,17 +107,24 @@ async def run(url, rounds, password, days, min_seconds, output, expiry, collecto
                     params = {"from": event["started_at"], "to": event["ended_at"],
                               "collector_id": collector, "limit": 500}
                     cursor = None
+                    matches = 0
+                    cursors = set()
                     while True:
                         response = await request("GET", "activity-intervals", headers=headers,
                                                  params={**params, **({"cursor": cursor} if cursor else {})})
                         stages(response, "verify")
                         page = response.json()
-                        if any(item["interval_id"] == event["interval_id"] for item in page["items"]):
-                            timings["age_at_read"].append((datetime.now(timezone.utc) - datetime.fromisoformat(event["started_at"])).total_seconds()*1000)
-                            return
+                        matches += sum(item["interval_id"] == event["interval_id"] for item in page["items"])
                         cursor = page["next_cursor"]
                         if not cursor:
-                            raise RuntimeError("Submitted interval was not visible")
+                            break
+                        if cursor in cursors:
+                            raise RuntimeError("Repeated verification cursor")
+                        cursors.add(cursor)
+                    if matches != 1:
+                        raise RuntimeError(f"Expected one submitted interval, got {matches}")
+                    age = datetime.now(timezone.utc) - datetime.fromisoformat(event["started_at"])
+                    timings["age_at_read"].append(age.total_seconds() * 1000)
                 await measure("submit_and_verify", submit_and_verify)
                 iteration += 1
                 deadline = began + iteration * 5
@@ -174,9 +181,9 @@ async def run(url, rounds, password, days, min_seconds, output, expiry, collecto
                         "messages": sorted(set(errors[name]))[:3]}
         if values:
             report[name].update(p50_ms=statistics.median(values), p95_ms=percentile(values, .95),
-                                max_ms=max(values))
+                                p99_ms=percentile(values, .99), max_ms=max(values))
             print(f"{name}: n={len(values)} p50={statistics.median(values):.1f}ms "
-                  f"p95={percentile(values, .95):.1f}ms max={max(values):.1f}ms "
+                  f"p95={percentile(values, .95):.1f}ms p99={percentile(values, .99):.1f}ms max={max(values):.1f}ms "
                   f"errors={len(errors[name])}")
         else:
             print(f"{name}: errors={len(errors[name])}")
@@ -194,7 +201,7 @@ def main():
     parser.add_argument("--expiry", type=float, default=2.0,
                         help="Idle lifetime of pooled HTTP connections in seconds")
     parser.add_argument("--collectors", type=int, choices=range(1, 11), default=10)
-    parser.add_argument("--rounds", type=int, default=20)
+    parser.add_argument("--rounds", type=int, default=30)
     parser.add_argument("--days", type=int, default=3, help="Number of full previous-day scans")
     parser.add_argument("--min-seconds", type=float, default=0,
                         help="Minimum duration of collector submissions, at five-second intervals")
