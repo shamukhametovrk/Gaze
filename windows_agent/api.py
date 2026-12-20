@@ -36,6 +36,8 @@ class GazeApi:
         self.timeout = timeout
         self.token: str | None = None
         self.connected: bool | None = None
+        self.collector_name: str | None = None
+        self.collector_name_prompt = False
         self._opener = urllib.request.build_opener(_NoRedirect())
 
     @property
@@ -45,7 +47,7 @@ class GazeApi:
     @base_url.setter
     def base_url(self, value: str) -> None:
         self._base_url = self._normalize_base_url(value)
-        self.api_url = self._base_url + "/api/v1"
+        self.api_url = self._base_url + "/api"
 
     @staticmethod
     def _normalize_base_url(value: str) -> str:
@@ -69,6 +71,8 @@ class GazeApi:
         # exact suffix while keeping and displaying the instance base address.
         if path.endswith("/api/v1"):
             path = path[:-7].rstrip("/")
+        elif path.endswith("/api"):
+            path = path[:-4].rstrip("/")
         if path or parts.query or parts.fragment:
             raise ValueError("Enter the base Gaze address without a path")
         netloc = parts.netloc
@@ -77,7 +81,14 @@ class GazeApi:
 
     def check_api_version(self) -> int:
         """Fetch public health metadata before any credential can be sent."""
-        _, result = self._request("GET", "/health", authenticated=False)
+        self.api_url = self._base_url + "/api"
+        try:
+            _, result = self._request("GET", "/health", authenticated=False)
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+            self.api_url = self._base_url + "/api/v1"
+            _, result = self._request("GET", "/health", authenticated=False)
         version = result.get("api_version")
         if type(version) is not int:
             raise ApiError(0, {"code": "api_version_missing"})
@@ -126,7 +137,14 @@ class GazeApi:
             "collector_id": collector_id,
         })
         self.token = result["session_token"]
+        self.collector_name = result.get("collector_name")
+        self.collector_name_prompt = bool(result.get("collector_name_prompt"))
         return result["session_id"]
+
+    def rename_collector(self, collector_id: str, name: str) -> None:
+        _, result = self._request("PUT", "/auth/collectors/" + str(collector_id), {"name": name})
+        self.collector_name = result["name"]
+        self.collector_name_prompt = False
 
     def send(self, events: list[dict[str, Any]], timeout: float | None = None) -> None:
         self._request("POST", "/activity-intervals/batch", {"events": events}, timeout=timeout)

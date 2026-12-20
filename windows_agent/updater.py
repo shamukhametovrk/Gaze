@@ -110,11 +110,17 @@ def _server_api_version(api_base_url: str) -> int:
     base = api_base_url.rstrip("/")
     if base.endswith("/health"):
         url = base
-    elif base.endswith("/api/v1"):
+    elif base.endswith(("/api/v1", "/api")):
         url = base + "/health"
     else:
-        url = base + "/api/v1/health"
-    info = _json_https(url) if urllib.parse.urlparse(url).scheme == "https" else _json_local_http(url)
+        url = base + "/api/health"
+    fetch = _json_https if urllib.parse.urlparse(url).scheme == "https" else _json_local_http
+    try:
+        info = fetch(url)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404 or not url.endswith("/api/health"):
+            raise
+        info = fetch(url.removesuffix("/api/health") + "/api/v1/health")
     value = info.get("api_version")
     if type(value) is not int or value < 1:
         raise ValueError("The Gaze server did not report a supported API version")

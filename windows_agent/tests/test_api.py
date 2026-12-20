@@ -1,4 +1,6 @@
 import json
+import io
+import urllib.error
 
 import pytest
 
@@ -40,7 +42,7 @@ class Opener:
 ])
 def test_base_address_validation_and_normalization(url):
     api = GazeApi(url)
-    assert api.api_url.startswith(api.base_url + "/api/v1")
+    assert api.api_url == api.base_url + "/api"
     assert "/api/v1" not in api.base_url
 
 
@@ -62,9 +64,9 @@ def test_login_checks_api_version_without_auth_before_sending_password():
     api._opener = opener
     api.login("password", "collector")
     health, login = opener.requests
-    assert health.full_url == "https://gaze.example/api/v1/health"
+    assert health.full_url == "https://gaze.example/api/health"
     assert health.get_header("Authorization") is None
-    assert login.full_url == "https://gaze.example/api/v1/auth/sessions"
+    assert login.full_url == "https://gaze.example/api/auth/sessions"
     assert api.token == "secret"
 
 
@@ -82,3 +84,23 @@ def test_incompatible_api_stops_before_password_request(health):
 def test_redirects_are_not_followed():
     handler = _NoRedirect()
     assert handler.redirect_request(None, None, 302, "Found", {}, "https://other.example") is None
+
+
+def test_legacy_server_fallback_checks_health_before_password():
+    api = GazeApi("https://gaze.example")
+
+    class LegacyOpener(Opener):
+        def open(self, request, timeout):
+            if request.full_url.endswith("/api/health"):
+                self.requests.append(request)
+                raise urllib.error.HTTPError(request.full_url, 404, "Not found", {}, io.BytesIO(b"{}"))
+            return super().open(request, timeout)
+
+    opener = LegacyOpener([{"api_version": 1}, {"session_token": "secret", "session_id": "id"}])
+    api._opener = opener
+    api.login("password", "collector")
+    assert [r.full_url for r in opener.requests] == [
+        "https://gaze.example/api/health",
+        "https://gaze.example/api/v1/health",
+        "https://gaze.example/api/v1/auth/sessions",
+    ]

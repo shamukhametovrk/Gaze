@@ -9,7 +9,7 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from .agent import Collector
 from .theme import ACCENT, apply_theme
@@ -73,6 +73,10 @@ class GazeWindow:
                    "Queued activity belongs to another Gaze server. Sign out there first."},
         # Error labels shared by connection, authentication, and API version checks.
         "ru": {"Gaze Windows agent": "Агент Gaze для Windows", "Gaze API URL": "Адрес API Gaze", "Password": "Пароль",
+               "Collector name": "Имя сборщика",
+               "Enter a name of up to 80 characters.": "Введите имя длиной до 80 символов.",
+               "This collector name is already in use.": "Это имя сборщика уже используется.",
+               "Could not rename the collector.": "Не удалось переименовать сборщик.",
                "Sign in": "Войти", "Sign out": "Выйти", "Quit": "Завершить работу",
                "Pause collection": "Приостановить", "Resume collection": "Возобновить",
                "Collection paused": "На паузе",
@@ -116,7 +120,7 @@ class GazeWindow:
             self.config = json.loads(self.config_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             self.config = {}
-        self.api = GazeApi(self.config.get("api_url", "https://localhost/api/v1"))
+        self.api = GazeApi(self.config.get("api_url", "https://localhost"))
         self.store = QueueStore(data_dir() / "queue.sqlite3")
         self._last_dropped_count = int(getattr(self.store, "dropped_count", 0))
         self.vault = TokenVault(data_dir() / "session.dpapi")
@@ -297,6 +301,8 @@ class GazeWindow:
             toggle(setting("Start with Windows", "Автозапуск"), self.autostart_var, self.toggle_autostart)
         self.permission = tk.BooleanVar()
         toggle(setting("Activity tracking", "Запись активности"), self.permission, self._permission_changed)
+        name_row = setting("Collector name", "Имя сборщика")
+        button(name_row, "Rename", "Переименовать", self.rename_collector).pack(side="right")
         version = setting(f"Version {VERSION}", f"Версия {VERSION}")
         self.update_button = button(version, "Check for updates", "Проверить обновления", self.check_updates)
         self.update_button.pack(side="right")
@@ -409,6 +415,33 @@ class GazeWindow:
         self.feedback.configure(text=error)
         if self.api.token and not error:
             self._page(self._main_page())
+            if getattr(self.api, "collector_name_prompt", False):
+                self.rename_collector()
+
+    def rename_collector(self):
+        if not self.api.token:
+            return
+        name = self.api.collector_name
+        while True:
+            value = simpledialog.askstring("Gaze", self.t("Collector name"), initialvalue=name or "", parent=self.root)
+            if value is None:
+                return
+            name = value.strip()
+            if not name or len(name) > 80:
+                messagebox.showerror("Gaze", self.t("Enter a name of up to 80 characters."))
+                continue
+            try:
+                self.api.rename_collector(self.store.collector_id, name)
+                return
+            except ApiError as exc:
+                if exc.code == "collector_name_conflict":
+                    messagebox.showerror("Gaze", self.t("This collector name is already in use."))
+                    continue
+                messagebox.showerror("Gaze", self.t("Could not rename the collector."))
+                return
+            except OSError:
+                messagebox.showerror("Gaze", self.t("Could not rename the collector."))
+                return
 
 
     def _install_power_listener(self):
