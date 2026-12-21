@@ -9,7 +9,7 @@ import sqlite3
 import threading
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -306,6 +306,7 @@ def list_activity_intervals(
     end_reason: EndReason | None = None,
     limit: int = Query(100, ge=1, le=500),
     cursor: str | None = None,
+    order: Literal["asc", "desc"] = "asc",
     session: dict = Depends(get_current_session),
 ) -> ActivityIntervalsPage:
     if from_.tzinfo is None or to.tzinfo is None:
@@ -319,6 +320,9 @@ def list_activity_intervals(
         "collector_id": str(collector_id) if collector_id else None,
         "source": source, "target_type": target_type, "target_id": target_id, "end_reason": end_reason,
     }
+    if order == "desc":
+        filters["order"] = order  # Preserve existing ascending cursors.
+    direction, comparison = ("DESC", "<") if order == "desc" else ("ASC", ">")
     fingerprint = hashlib.sha256(json.dumps(filters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     params: dict[str, Any] = {"from": DT64Param(from_), "to": DT64Param(to), "limit": limit + 1}
     # Start and identity fields are immutable. End times only increase, so a
@@ -333,7 +337,8 @@ def list_activity_intervals(
             params[name] = value
     if cursor:
         last_started, last_id = _cursor_decode(cursor, fingerprint)
-        conditions.append("(started_at, interval_id) > ({last_started:DateTime64(6, 'UTC')}, {last_id:UUID})")
+        conditions.append(f"(started_at, interval_id) {comparison} ("
+                          "{last_started:DateTime64(6, 'UTC')}, {last_id:UUID})")
         params["last_started"] = DT64Param(last_started)
         params["last_id"] = str(last_id)
     # Resolve the latest revision before filtering mutable fields.
@@ -347,7 +352,7 @@ def list_activity_intervals(
         f"SELECT {selected} FROM (SELECT {selected} FROM activity_intervals "
         f"WHERE {' AND '.join(conditions)} "
         "ORDER BY revision DESC LIMIT 1 BY interval_id) AS latest "
-        f"{outer_filter}ORDER BY started_at ASC, interval_id ASC LIMIT {{limit:UInt32}}"
+        f"{outer_filter}ORDER BY started_at {direction}, interval_id {direction} LIMIT {{limit:UInt32}}"
     )
     result = request.app.state.activity_client.query(sql, parameters=params)
     rows = [dict(zip(_FIELDS, row)) for row in result.result_rows]

@@ -91,3 +91,22 @@ def test_period_collectors_come_from_history_with_current_names(monkeypatch):
     _, bound = bind_query(sql, params)
     assert bound["param_from"] == "2026-01-01 00:00:00.000000"
     assert client.get("/auth/collectors", params={"from": period["from"]}).status_code == 422
+
+
+def test_newest_first_cursor_is_direction_bound():
+    client, store = history_client()
+    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    store.rows = [(UUID(int=i), uuid4(), "android", "application", "test",
+                   "android_app_foreground", start, start.replace(second=1),
+                   "periodic_flush", start) for i in [2, 1]]
+    query = {"from": start.isoformat(), "to": start.replace(day=2).isoformat(),
+             "order": "desc", "limit": 1}
+    url = "/activity-intervals"
+    cursor = client.get(url, params=query).json()["next_cursor"]
+    assert cursor
+    query["cursor"] = cursor
+    assert client.get(url, params=query).status_code == 200
+    sql = store.queries[-1][0]
+    assert "(started_at, interval_id) <" in sql
+    assert "ORDER BY started_at DESC, interval_id DESC" in sql
+    assert client.get(url, params={**query, "order": "asc"}).status_code == 400
