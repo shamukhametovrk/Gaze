@@ -1,3 +1,4 @@
+import { checkExtensionUpdate } from "./updates";
 import { TabCapture } from "./capture";
 import { getSettings, saveSettings } from "./settings";
 import { logout, revisionSupport } from "./auth";
@@ -20,6 +21,32 @@ const capture = new TabCapture(recordInterval, enqueue);
 async function refresh() {
   const { token, consent, paused, serverUrl, revisionServer } = await getSettings();
   await capture.refresh(Boolean(token && consent && !paused), Boolean(serverUrl && revisionServer === serverUrl));
+}
+
+// Session storage survives MV3 worker suspension but resets on browser restart or reload.
+let checkingUpdates = false;
+async function checkUpdate() {
+  if (checkingUpdates) return;
+  checkingUpdates = true;
+  try {
+    const s = await getSettings();
+    if (!s.token || !s.serverUrl || s.healthServer !== s.serverUrl) return;
+    const {releaseCheck} = await chrome.storage.session.get("releaseCheck");
+    const now = Date.now();
+    if (releaseCheck?.server === s.serverUrl && now >= releaseCheck.at &&
+        now - releaseCheck.at < 86_400_000) return;
+    await chrome.storage.session.set({releaseCheck: {server: s.serverUrl, at: now}});
+    // A login is accepted only after checking API version 1.
+    const browser = /Edg\//.test(navigator.userAgent) ? "edge" : "chrome";
+    const found = await checkExtensionUpdate(chrome.runtime.getManifest().version, browser, 1);
+    await serialize(async () => {
+      const current = await getSettings();
+      if (current.token !== s.token || current.serverUrl !== s.serverUrl) return;
+      await chrome.storage.session.set({update: found ?? null});
+      await chrome.action.setBadgeText({text: found ? "↑" : ""});
+    });
+  } catch { /* An offline check must never block capture or delivery. */ }
+  finally { checkingUpdates = false; }
 }
 
 let checkingHealth = false;
@@ -61,6 +88,7 @@ async function handle(type: string, patch: {paused?: boolean; consent?: boolean}
       await refresh();
       break;
     case "stateChanged":
+      void checkUpdate();
       await refresh();
       break;
     case "status":
@@ -79,9 +107,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });
 
 capture.start();
+void checkUpdate();
 const alarmName = "gaze-activity";
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name !== alarmName) return;
+  void checkUpdate();
   enqueue(async () => {
     await capture.tick();
     checkRevisions();
@@ -137,6 +167,8 @@ async function clearSession() {
   await saveSettings({token: "", collectorName: "", namePrompt: false});
   await capture.stop();
   await clear();
+  await chrome.storage.session.remove(["releaseCheck", "update"]);
+  await chrome.action.setBadgeText({text: ""});
 }
 
 async function signOut() {

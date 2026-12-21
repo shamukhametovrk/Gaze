@@ -28,3 +28,6 @@ button:first-of-type:hover { background: #d02752 }
 @media (min-width: 600px) {
   main { margin: 10vh auto; padding: 30px; background: #20212e; border: 1px solid #393b4e; border-radius: 12px }
 }
+section { overflow-wrap: anywhere; margin-bottom: 16px }
+section p { white-space: pre-wrap; max-height: 9em; overflow: auto }
+section a { color: #ff829e }

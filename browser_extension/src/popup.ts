@@ -39,6 +39,15 @@ async function render() {
   const s = await getSettings(); lang = s.language;
   document.documentElement.lang = lang;
   const t = strings[lang]; app.replaceChildren(element("h1","Gaze"));
+  const {update} = await chrome.storage.session.get("update");
+  if (update && !setup) {
+    const info = element("section");
+    info.append(element("h2", lang === "ru" ? "Доступно обновление Gaze" : "Gaze update available"));
+    info.append(element("p", (lang === "ru" ? "Установлена " : "Installed ") + chrome.runtime.getManifest().version + (lang === "ru" ? ", доступна " : ", available ") + update.version));
+    info.append(element("p", update.notes || (lang === "ru" ? "Описание выпуска отсутствует." : "No release notes.")));
+    const a = element("a", lang === "ru" ? "Скачать ZIP для этого браузера" : "Download ZIP for this browser");
+    a.href = update.url; a.target = "_blank"; a.rel = "noopener noreferrer"; info.append(a); app.append(info);
+  }
   if (!s.consent) {
     if (!setup) {
       if (s.token) button(t.logout, async () => { await send({type:"logout"}); await render(); });
