@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaze · Движение глаза</title>
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="type.css">
+<style>
+body { background:var(--bg) }
+main { width:min(94%,1040px); margin:28px auto }
+header,footer,.line,nav { display:flex; align-items:center; gap:16px }
+header,footer,.line { justify-content:space-between }
+header { padding-bottom:22px; border-bottom:1px solid var(--line) }
+a { color:var(--muted); text-decoration:none }
+a:hover,output { color:var(--accent) }
+h1 { margin-top:26px }
+nav { margin-top:18px; gap:6px; flex-wrap:wrap }
+nav button { background:transparent; color:var(--muted); border-color:transparent }
+nav button[aria-pressed=true] { color:var(--accent); background:var(--accent-bg) }
+.stage { display:grid; place-items:center; height:clamp(245px,44vh,480px) }
+gaze-eye { width:min(100%,74vh,720px) }
+.line,footer { flex-wrap:wrap }
+.line { font-variant-numeric:tabular-nums }
+output { min-width:128px; text-align:right }
+main input[type=range] { border:none; padding:0; margin:0; cursor:pointer; background:none; width:100%; min-height:32px }
+.line input { flex:1; min-width:100px }
+#play { min-width:110px }
+[hidden] { display:none }
+.colors { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:20px }
+.colors button, .colors label { padding:6px 10px; min-height:36px; font-size:var(--caption); gap:8px }
+.colors button[aria-pressed=true] { border-color:var(--accent) }
+.colors button::before { content:""; width:12px; height:12px; border-radius:50%; background:var(--swatch) }
+#custom { padding:0; width:32px; min-height:26px; cursor:pointer }
+#hint { text-align:center; padding:10px 0 }
+footer { margin-top:24px; border-top:1px solid var(--line); padding-top:18px }
+label { display:flex; align-items:center; gap:12px }
+#glow { width:130px }
+#level { min-width:46px }
+@media(max-width:600px){
+ main { margin:16px auto }
+ nav button { padding:6px 9px }
+ .line { gap:8px }
+ #time { order:-1; flex-basis:100% }
+ footer { gap:10px }
+}
+</style>
+<main>
+<header><div class="gaze-logo"><img src="assets/gaze-eye.svg" alt="">GAZE</div><a href="index.html">← Стиль</a></header>
+<h1>Движение глаза</h1>
+<nav aria-label="Анимации"></nav>
+<div class="stage"><gaze-eye role="img" aria-label="Глаз Gaze"></gaze-eye></div>
+<div class="line"><button class="primary" id="play">Повторить</button>
+<input type="range" id="time" aria-label="Время в миллисекундах" min="0" step="1">
+<output id="clock" for="time"></output></div>
+<p id="hint" hidden>Двигайте курсор по странице</p>
+<div class="colors" role="group" aria-label="Цвет радужки">
+  <button data-color="" aria-pressed="true" style="--swatch:#d02752">Gaze</button>
+  <button data-color="#ff101c">Сбор активен</button>
+  <button data-color="#19ff65">Пауза</button>
+  <button data-color="#ffef00">Нет связи</button>
+  <button data-color="#989aa5">Ожидание</button>
+  <label><input id="custom" type="color" value="#d02752">Свой цвет</label>
+</div>
+<footer>
+<label>Свечение радужки<input type="range" min="0" max="100" value="65" id="glow"><output id="level" for="glow"></output></label>
+<label>Скорость<select id="speed"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1" selected>1×</option></select></label>
+<label><input type="checkbox" id="loop">По кругу</label>
+</footer>
+</main>
+<script src="eye.js"></script>
+<script>
+const eye = document.querySelector('gaze-eye')
+const nav = document.querySelector('nav')
+const byId = id => document.getElementById(id)
+const time = byId('time'), glow = byId('glow'), play = byId('play')
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+let clip, position, request, last
+const follow = { name: 'За курсором' }
+const modes = [...gazeClips, follow]
+const gaze = { x: 0, y: 0 }
+const target = { x: 0, y: 0 }
+
+function track(now) {
+  const ease = reduced.matches ? 1 : 1 - Math.exp(-Math.max(0, now - last) / 65)
+  last = now
+  for (const axis of ['x', 'y']) gaze[axis] += (target[axis] - gaze[axis]) * ease
+  paint()
+  request = Math.hypot(target.x - gaze.x, target.y - gaze.y) > .02 ? requestAnimationFrame(track) : null
+}
+function aim(x, y) {
+  if (clip !== follow) return
+  target.x = x
+  target.y = y
+  if (!request) {
+    last = performance.now()
+    request = requestAnimationFrame(track)
+  }
+}
+window.addEventListener('pointermove', event => {
+  if (clip !== follow) return
+  const {x,y} = gazeTarget(eye,event)
+  aim(x,y)
+})
+document.documentElement.addEventListener('pointerleave', () => aim(0, 0))
+window.addEventListener('blur', () => aim(0, 0))
+
+const swatches = document.querySelectorAll('[data-color]')
+function setIris(color, selected) {
+  eye.setColor(color)
+  for (const button of swatches) button.setAttribute('aria-pressed', button === selected)
+  byId('custom').parentElement.style.color = selected ? '' : 'var(--accent)'
+}
+for (const button of swatches) {
+  if (button.dataset.color) button.style.setProperty('--swatch', button.dataset.color)
+  button.onclick = () => setIris(button.dataset.color, button)
+}
+byId('custom').oninput = byId('custom').onclick = event => setIris(event.target.value)
+
+
+function paint() {
+  byId('level').value = glow.value + '%'
+  if (clip === follow) return eye.draw(gaze, glow.value / 100)
+  eye.draw(clip.frame(position), glow.value / 100)
+  time.value = position
+  byId('clock').value = Math.round(position) + ' / ' + clip.duration + ' мс'
+}
+function stop() {
+  cancelAnimationFrame(request)
+  request = null
+  play.textContent = position === clip.duration ? 'Повторить' : 'Запустить'
+}
+function tick(now) {
+  position = Math.min(clip.duration, position + (now - last) * byId('speed').value)
+  last = now
+  paint()
+  if (position === clip.duration) {
+    if (!byId('loop').checked) return stop()
+    position = 0
+  }
+  request = requestAnimationFrame(tick)
+}
+function start() {
+  if (position === clip.duration) position = 0
+  last = performance.now()
+  play.textContent = 'Пауза'
+  paint()
+  request = requestAnimationFrame(tick)
+}
+function choose(next) {
+  clip = next
+  const live = clip === follow
+  document.querySelector('.line').hidden = live
+  byId('hint').hidden = !live
+  for (const id of ['speed', 'loop']) byId(id).parentElement.hidden = live
+  Array.from(nav.children).forEach((button, i) => button.setAttribute('aria-pressed', modes[i] === next))
+  if (live) {
+    cancelAnimationFrame(request)
+    request = null
+    gaze.x = gaze.y = 0
+    return paint()
+  }
+  time.max = clip.duration
+  position = reduced.matches ? clip.duration : 0
+  stop()
+  if (reduced.matches) paint()
+  else start()
+}
+for (const item of modes) {
+  const button = document.createElement('button')
+  button.textContent = item.name
+  button.onclick = () => choose(item)
+  nav.append(button)
+}
+play.onclick = () => request ? stop() : start()
+time.oninput = () => { position = Number(time.value); stop(); paint() }
+glow.oninput = paint
+reduced.onchange = () => choose(clip)
+choose(gazeClips[0])
+</script>
+</html>

@@ -4,6 +4,16 @@ import { api, errorText } from './api'
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.setItem('gaze-language', 'ru') })
 
 describe('API client', () => {
+  it.each(['api_incompatible', 'https_required', 'session_invalid', 'session_not_found', 'internal_error'])(
+    'keeps technical details of %s out of messages', code => {
+      for (const language of ['ru', 'en']) {
+        localStorage.setItem('gaze-language', language)
+        const message = errorText({ code, status: 400, message: 'raw error' })
+        expect(message).not.toMatch(/raw error|api|https|session|сесси/i)
+      }
+    },
+  )
+
   it.each(['http://gaze.test', 'http://localhost.example', 'http://127.0.0.2'])('blocks login to %s', async url => {
     vi.stubGlobal('location', new URL(url))
     const fetch = vi.spyOn(globalThis, 'fetch')

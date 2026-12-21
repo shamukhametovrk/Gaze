@@ -1,16 +1,9 @@
+@import "../design/tokens.css";
+@import "../design/motion.css";
+
 :root {
-  color-scheme: dark;
-  --bg: #151620;
-  --panel: #20212e;
-  --control: #2a2c3c;
-  --line: #393b4e;
-  --text: #f5f2ee;
-  --muted: #b6b7c9;
-  --accent: #ff829e;
-  --primary: #bf234d;
-  --radius: 12px;
   --page: min(92%, 1320px);
-  font: 14px/1.5 "Segoe UI", system-ui, sans-serif;
+  font: var(--body)/1.5 var(--font);
   color: var(--text);
   background: var(--bg);
   accent-color: var(--accent);
@@ -18,16 +11,16 @@
 * { box-sizing: border-box }
 body,h1,h2,h3,p { margin: 0 }
 h1,h2,h3 { line-height: 1.25; letter-spacing: -.025em }
-h1 { font-size: clamp(24px, 3vw, 30px) }
-h2 { font-size: 19px }
-h3 { font-size: 17px }
+h1 { font-size: var(--title) }
+h2 { font-size: var(--heading) }
+h3 { font-size: var(--subheading) }
 p,.field-hint,.session-copy span,.session-meta,.result-count,.stat-card div span,.device-section-heading div span { color: var(--muted) }
-p,.session-meta,.field-hint,.timezone-note,.result-count { font-size: 13px }
+p,.session-meta,.field-hint,.timezone-note,.result-count { font-size: var(--caption) }
 button,input,select { font: inherit; color: inherit; min-width: 0 }
 button,select,input:not([type=checkbox]),.password-field {
   background: var(--control);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 8px 12px;
   min-height: 40px;
 }
@@ -37,18 +30,18 @@ button,.range-chip,.device-badge,.chip,.privacy-line,.boot,.toast,.device-sectio
 }
 button { justify-content: center; font-weight: 600; cursor: pointer; line-height: 1.3 }
 button svg { flex: none }
-button:hover:not(:disabled) { background: #37394c }
+button:hover:not(:disabled) { background: var(--control-hover) }
 button:disabled { opacity: .55; cursor: not-allowed }
 :focus-visible,.password-field:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
-.primary,.danger-button { background: var(--primary); color: white; border-color: transparent }
-.primary:hover:not(:disabled),.danger-button:hover:not(:disabled) { background: #d02752 }
+.primary,.danger-button { background: var(--primary); color: var(--on-primary); border-color: transparent }
+.primary:hover:not(:disabled),.danger-button:hover:not(:disabled) { background: var(--primary-hover) }
 .danger-ghost,.text-button { color: var(--accent); background: transparent }
-.danger-ghost { border-color: #784052 }
+.danger-ghost { border-color: var(--danger-line) }
 .text-button,.password-field button,.dialog-close,.toast button,.gaze-head button { border: 0; background: transparent }
 .field,.security-form,.login-card form { display: grid; min-width: 0; gap: 6px }
-.field label,.login-card label { font-size: 13px; font-weight: 600 }
+.field label,.login-card label { font-size: var(--caption); font-weight: 600 }
 .field input,.field select { width: 100% }
-input::placeholder { color: #a7aabe }
+input::placeholder { color: var(--placeholder) }
 .password-field { display: flex; align-items: center; padding: 0 }
 .password-field input:not([type=checkbox]) { flex: 1; background: transparent; border: 0; outline: none }
 .password-field button,.dialog-close,.toast button { color: var(--muted); padding: 8px; flex: none }
@@ -57,9 +50,10 @@ input::placeholder { color: #a7aabe }
 .gaze-head { padding: 14px calc((100% - var(--page)) / 2); gap: 24px; border-bottom: 1px solid var(--line) }
 .gaze-head .gaze-logo,.gaze-logo { font-size: 24px; font-weight: 900; letter-spacing: -.04em; gap: 4px; padding: 0 }
 .gaze-logo img { width: 46px; height: 46px }
+gaze-logo-eye { display:block; width:70px; margin:0 -12px; flex:none }
 .gaze-tabs,.gaze-tools { gap: 4px; color: var(--muted) }
 .gaze-tools { margin-left: auto }
-.gaze-tabs .active,.gaze-tabs .active:hover:not(:disabled) { color: var(--accent); background: #3b2233 }
+.gaze-tabs .active,.gaze-tabs .active:hover:not(:disabled) { color: var(--accent); background: var(--selected) }
 .content { width: var(--page); margin: auto; padding: 32px 0 56px }
 .page-heading,.filter-top,.section-title-row,.results-heading,.dialog-actions,.chips {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
@@ -76,40 +70,40 @@ input::placeholder { color: #a7aabe }
 .filter-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; align-items: end }
 .results-heading,.section-title-row { margin: 28px 0 16px }
 .chips { justify-content: flex-start; margin-bottom: 14px; gap: 6px }
-.range-chip,.chip,.device-badge { width: fit-content; font-size: 13px; padding: 6px 10px; background: var(--control); border-radius: 7px; overflow-wrap: anywhere }
+.range-chip,.chip,.device-badge { width: fit-content; font-size: var(--caption); padding: 6px 10px; background: var(--control); border-radius: 7px; overflow-wrap: anywhere }
 .activity-table-wrap { overflow: auto }
 .activity-table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums }
 .activity-table th,.activity-table td { padding: 14px 16px; white-space: nowrap }
-.activity-table th { color: var(--muted); background: var(--control); font-size: 13px }
+.activity-table th { color: var(--muted); background: var(--control); font-size: var(--caption) }
 .activity-table td { border-top: 1px solid var(--line) }
-.activity-table tbody tr:hover { background: #262838 }
+.activity-table tbody tr:hover { background: var(--row-hover) }
 .target-cell>div,.time-cell,.session-copy,.session-meta,.stat-card>div { display: grid; gap: 2px }
-.target-cell>div span,.time-cell span,.session-copy span,.stat-card div span { color: var(--muted); font-size: 13px }
+.target-cell>div span,.time-cell span,.session-copy span,.stat-card div span { color: var(--muted); font-size: var(--caption) }
 .target-cell strong { white-space: normal; overflow-wrap: anywhere; min-width: 120px }
 .pagination { justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
 .timezone-note { margin-top: 16px }
 .empty-card,.welcome-panel,.table-loading { display: grid; justify-items: center; text-align: center; gap: 10px; padding: 44px 16px }
 .empty-icon,.welcome-icon,.stat-icon,.session-avatar,.card-icon,.security-aside-icon,.target-icon,.dialog-icon,.device-heading-icon {
   display: inline-grid; place-items: center; width: 38px; height: 38px; flex: none;
-  background: #422638; color: var(--accent); border-radius: 10px;
+  background: var(--accent-bg); color: var(--accent); border-radius: 10px;
 }
 
 /* Устройства и безопасность */
 .stat-row,.session-card,.security-layout { display: grid; gap: 16px }
 .stat-row { grid-template-columns: repeat(2,minmax(0,1fr)) }
 .stat-card { gap: 14px; padding: 18px }
-.stat-card strong { font-size: 19px }
-.stat-icon.green,.security-aside-icon,.privacy-check { color: #80dfbc; background: #203936 }
+.stat-card strong { font-size: var(--heading) }
+.stat-icon.green,.security-aside-icon,.privacy-check { color: var(--success); background: var(--success-bg) }
 .device-section-heading { margin: 16px 0 8px }
 .device-heading-icon { background: transparent; width: 24px; color: var(--muted) }
 .session-card { grid-template-columns: 1fr 1fr auto auto; align-items: center; margin-bottom: 8px; padding: 16px }
 .session-copy,.session-meta { overflow-wrap: anywhere }
-.security-layout { grid-template-columns: 2fr 1fr; align-items: start }
+.security-layout { max-width: 580px }
 .security-form { max-width: 470px; margin-top: 22px; gap: 16px; justify-items: start }
 .security-form .field { width: 100% }
 .card-icon,.security-aside-icon,.dialog-icon { margin-bottom: 16px }
 .aside-rule { border-top: 1px solid var(--line); margin: 20px 0 }
-.privacy-line { font-size: 13px }
+.privacy-line { font-size: var(--caption) }
 .privacy-check { border-radius: 50%; padding: 2px 6px }
 
 /* Вход и сообщения */
@@ -120,16 +114,14 @@ input::placeholder { color: #a7aabe }
 .login-card .gaze-logo { margin-bottom: 24px }
 .login-card form { margin-top: 24px }
 .login-card .primary { margin-top: 12px }
-.modal-backdrop { position: fixed; inset: 0; background: #090a12ba; padding: 16px; z-index: 5 }
+.modal-backdrop { position: fixed; inset: 0; background: var(--backdrop); padding: 16px; z-index: 5 }
 .dialog { position: relative; width: min(100%,460px); max-height: 90dvh; overflow: auto }
 .dialog p { margin-top: 12px }
 .dialog-close { position: absolute; right: 12px; top: 12px }
 .dialog-actions { justify-content: flex-end; margin-top: 24px }
-.toast { position: fixed; bottom: 20px; right: 4%; max-width: 92%; background: var(--control); padding: 6px 10px 6px 16px; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 26px #0004 }
+.toast { position: fixed; bottom: 20px; right: 4%; max-width: 92%; background: var(--control); padding: 6px 10px 6px 16px; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 26px var(--shadow) }
 .toast-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none }
-.inline-error,.form-error,.error-banner { color: #ffa8b9; background: #422638; padding: 12px; border-radius: 8px; margin: 12px 0; overflow-wrap: anywhere }
-.spinner { display: inline-block; width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite }
-@keyframes spin { to { transform: rotate(360deg) } }
+.inline-error,.form-error,.error-banner { color: var(--error); background: var(--accent-bg); padding: 12px; border-radius: var(--radius-control); margin: 12px 0; overflow-wrap: anywhere }
 
 @media (max-width: 1080px) {
   .gaze-head { flex-wrap: wrap; gap: 8px }
@@ -148,13 +140,14 @@ input::placeholder { color: #a7aabe }
 }
 @media (max-width: 560px) {
   .gaze-tabs { display: grid; grid-template-columns: 1fr 1fr }
-  .gaze-tabs button { flex-direction: row; font-size: 13px; gap: 6px }
+  .gaze-tabs button { flex-direction: row; font-size: var(--caption); gap: 6px }
   .gaze-head .gaze-logo { font-size: 20px }
   .gaze-logo img { width: 34px; height: 34px }
+  gaze-logo-eye { width:52px; margin:0 -9px }
   .filter-grid { grid-template-columns: minmax(0,1fr) }
   .session-card { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 6px; padding: 12px }
   .session-main,.session-meta { grid-column: 1/-1 }
-  .session-card button { overflow-wrap: anywhere; padding: 8px 2px; font-size: 13px; gap: 4px }
+  .session-card button { overflow-wrap: anywhere; padding: 8px 2px; font-size: var(--caption); gap: 4px }
   .stat-row { gap: 8px }
   .dialog-actions { gap: 6px }
 }

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaze · Стиль</title>
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="type.css">
+<style>
+  main { width:min(1060px,90%); margin:36px auto 60px }
+  header, .row { display:flex; align-items:center; justify-content:space-between; gap:16px }
+  header { padding-bottom:18px; border-bottom:1px solid var(--line) }
+  small, output { font:500 14px/1.5 var(--font); color:var(--muted) }
+  .hero { display:grid; grid-template-columns: 1fr 35%; align-items:center; padding:12px 0 }
+  .hero gaze-eye { width:132%; margin-left:-16% }
+  .hero { overflow:clip }
+  nav { display:flex; flex-wrap:wrap; justify-content:end; gap:6px 24px; color:var(--accent) }
+  header a { text-decoration:none; font-weight:650 }
+  header a:hover { text-decoration:underline }
+  .strip { display:flex; gap:4px; height:36px; transform:skewX(-12deg); margin:18px 4px 8px }
+  .strip i { background:var(--accent); flex:1 }
+  .strip i:nth-child(3n) { background:var(--line) }
+  .strip i:nth-child(4n) { background:var(--success) }
+  .strip i:nth-child(5n) { flex:4 }
+  .strip i:nth-child(7n) { flex:2; background:var(--text) }
+  .scale { display:flex; justify-content:space-between }
+  .metric { font:650 30px/1.1 var(--display); letter-spacing:-.05em }
+  .unit { font:600 16px var(--font); color:var(--muted) }
+  .controls { margin-top:20px }
+  .dot { display:inline-block; margin-right:7px; vertical-align:middle }
+
+  .hero span { display:block; margin-top:5px }
+  .hero h1 { white-space:nowrap }
+  .hero > div { min-width:0 }
+  .hero h1 span { font-size:.78em }
+  .hero .kicker { font-weight:650; letter-spacing:.14em; color:var(--muted); font-size:12px; margin-bottom:18px }
+  .kicker::before { content:""; display:inline-block; width:24px; height:10px; background:repeating-linear-gradient(115deg,var(--accent) 0 3px,transparent 3px 6px); margin-right:9px }
+  @media(max-width:620px) { .hero .kicker { font-size:10px } .hero > div h1 {font-size:6.25vw;margin-left:4px} .hero {padding:24px 0} header a { font-size:13px } }
+  .hero h1 { font-size:min(5.1vw,65px); line-height:1.06; letter-spacing:-.025em; word-spacing:.12em; font-weight:800; text-transform:uppercase; transform:skewX(-7deg); margin-left:8px }
+  .hero span, b { color:var(--accent) }
+  h2 { margin-bottom:18px }
+  b { font:750 14px var(--font); margin-right:14px; display:inline-block; transform:skewX(-12deg) }
+  #palette { display:grid; grid-template-columns:repeat(8,1fr); gap:10px }
+  .swatch { height:58px; border-radius:var(--radius-control); border:1px solid var(--line); margin-bottom:9px }
+  .columns { display:grid; grid-template-columns:1fr 1fr; gap:48px; margin-top:38px }
+  section { border-top:1px solid var(--line); padding-top:20px }
+  .row { margin-top:14px; flex-wrap:wrap }
+  .controls { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  .controls button { min-width:106px }
+
+  .dot { width:8px; height:8px; background:var(--success); border-radius:50% }
+  @media(max-width:850px){ #palette { grid-template-columns:repeat(4,1fr) } .columns { grid-template-columns:1fr; gap:24px } }
+  @media(max-width:520px){ #palette { grid-template-columns:repeat(2,1fr) } .swatch {height:48px} }
+</style>
+<main>
+<header><div class="gaze-logo"><img src="assets/gaze-eye.svg" alt="">GAZE</div><nav><a href="controls.html">Элементы управления →</a><a href="eye.html">Движение глаза →</a></nav></header>
+<div class="hero"><div><div class="kicker">СТИЛЬ GAZE</div><h1>Время<span>в поле зрения.</span></h1></div><gaze-eye role="img" aria-label="Глаз Gaze"></gaze-eye></div>
+<section><h2><b>01</b>Палитра</h2><div id="palette"></div></section>
+<div class="columns">
+<section><h2><b>02</b>Типографика</h2>
+<div class="row"><h1>Мой день</h1><small>Заголовок · Unbounded</small></div>
+<div class="row"><h2 style="margin:0">Активность</h2><small>Раздел</small></div>
+<div class="row">История приложений<small>Текст · Onest</small></div>
+<div class="row"><p>Сегодня, 14:30</p><small>Подпись</small></div>
+</section>
+<section><h2><b>03</b>Обзор дня</h2>
+<div id="sample" class="gaze-enter">
+<div class="row"><div class="metric">6 <span class="unit">ч</span> 42 <span class="unit">мин</span></div><small><i class="dot"></i>Сбор активен</small></div>
+<div class="strip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="scale"><small>09:00</small><small>12:00</small><small>15:00</small><small>18:00</small></div>
+</div>
+<div class="controls"><button class="primary" id="play">Повторить ↻</button><button type="button" id="pause">Пауза</button></div>
+</section>
+</div>
+</main>
+<script src="eye.js"></script>
+<script>
+const styles = getComputedStyle(document.documentElement)
+for (const [key,label] of Object.entries({bg:'Фон',panel:'Поверхность',control:'Поле',muted:'Подпись',text:'Текст',primary:'Действие',accent:'Акцент',success:'Успех'})) {
+  const item = document.createElement('div')
+  item.innerHTML = '<div class="swatch" style="background:var(--'+key+')"></div>'+label+'<br><output>'+styles.getPropertyValue('--'+key).trim().toUpperCase()+'</output>'
+  document.querySelector('#palette').append(item)
+}
+const eye = document.querySelector('gaze-eye')
+const pause = document.querySelector('#pause')
+pause.onclick = () => {
+  cancelAnimationFrame(frame)
+  const paused = pause.textContent === 'Пауза'
+  pause.textContent = paused ? 'Продолжить' : 'Пауза'
+  const dot = document.querySelector('.dot')
+  dot.style.background = paused ? 'var(--muted)' : ''
+  dot.nextSibling.textContent = paused ? 'На паузе' : 'Сбор активен'
+  eye.draw({open:paused ? 0 : 1})
+}
+let frame
+document.querySelector('#play').onclick = () => {
+  if (pause.textContent !== 'Пауза') pause.click()
+  cancelAnimationFrame(frame)
+  const start = performance.now()
+  const wake = gazeClips[0]
+  function animate() {
+    const t = performance.now() - start
+    eye.draw(wake.frame(t))
+    if (t < wake.duration) frame = requestAnimationFrame(animate)
+  }
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) animate()
+  const sample = document.querySelector('#sample')
+  sample.classList.remove('gaze-enter')
+  void sample.offsetWidth
+  sample.classList.add('gaze-enter')
+}
+</script>
+</html>

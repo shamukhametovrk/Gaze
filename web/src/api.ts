@@ -61,18 +61,18 @@ export function getUILanguage(): 'ru' | 'en' {
 export function errorText(error: unknown, fallback = 'Ошибка подключения') {
   const e = error as ApiError
   const en = getUILanguage() === 'en'
-  if (e?.code === 'https_required') return en ? 'Use HTTPS to connect to Gaze.' : 'Для подключения к Gaze используйте HTTPS.'
-  if (e?.code === 'api_incompatible') return en ? 'The API has changed. Refresh this page.' : 'Версия API несовместима. Обновите страницу.'
+  if (e?.code === 'https_required') return en ? 'Open Gaze using a secure link.' : 'Откройте Gaze по защищённой ссылке.'
+  if (e?.code === 'api_incompatible') return en ? 'Refresh this page.' : 'Обновите страницу.'
   if (e?.code === 'invalid_password') return en ? 'Incorrect password. Check it and try again.' : 'Неверный пароль. Проверьте ввод и попробуйте ещё раз.'
   if (e?.code === 'invalid_current_password') return en ? 'The current password is incorrect.' : 'Текущий пароль указан неверно.'
   if (e?.code === 'password_policy_violation') return en ? 'The new password must be 15–128 characters long.' : 'Новый пароль должен содержать от 15 до 128 символов.'
   if (e?.code === 'too_many_requests') return en ? 'Too many attempts. Try again later.' : 'Слишком много попыток. Попробуйте позже.'
-  if (e?.code === 'session_not_found') return en ? 'This session has already ended. Refresh the list.' : 'Сессия уже завершена. Обновите список.'
+  if (e?.code === 'session_not_found') return en ? 'Device already disconnected. Refresh the list.' : 'Устройство уже отключено. Обновите список.'
   if (e?.code === 'network_error' || !e?.status) return en ? translateText(fallback, 'en') : fallback
-  if (e?.code === 'session_invalid') return en ? 'Your session has expired. Sign in again.' : 'Сессия завершена. Войдите снова.'
+  if (e?.code === 'session_invalid') return en ? 'Sign in again.' : 'Войдите снова.'
   if (e?.code === 'validation_error' || e?.code === 'invalid_cursor') return en ? 'Some information is invalid. Review your input and try again.' : 'Некоторые данные некорректны. Проверьте ввод и попробуйте ещё раз.'
-  if (e?.code === 'internal_error') return en ? 'The service could not complete the request. Try again.' : 'Не удалось выполнить запрос. Попробуйте ещё раз.'
-  if (e.status) return en ? 'The request could not be completed. Try again.' : 'Не удалось выполнить запрос. Попробуйте ещё раз.'
+  if (e?.code === 'internal_error') return en ? 'Something went wrong. Try again.' : 'Не получилось. Попробуйте ещё раз.'
+  if (e.status) return en ? 'Something went wrong. Try again.' : 'Не получилось. Попробуйте ещё раз.'
   return fallback
 }
 import { getLanguage, translateText } from './i18n'

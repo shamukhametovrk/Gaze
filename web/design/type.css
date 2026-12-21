@@ -1,0 +1,40 @@
+@font-face {
+  font-family: Onest;
+  src: url("fonts/onest-latin.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Onest;
+  src: url("fonts/onest-cyrillic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: Unbounded;
+  src: url("fonts/unbounded-latin.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Unbounded;
+  src: url("fonts/unbounded-cyrillic.woff2") format("woff2");
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+:root {
+  --font: Onest, system-ui, sans-serif;
+  --display: Unbounded, var(--font);
+  --radius: 5px;
+  --radius-control: 4px;
+  font: 15px/1.45 var(--font);
+}
+h1, h2, .gaze-logo { font-family: var(--display); letter-spacing: -.025em; word-spacing:.06em }
+.gaze-logo { transform:skewX(-8deg) }
+button,select,input:not([type=checkbox]) { border-radius:var(--radius-control) }
+button.primary { background:var(--accent); color:var(--bg); font-weight:750 }
+button.primary:hover:not(:disabled) { background:var(--text) }
+nav button[aria-pressed=true] { border-bottom-color:var(--accent) }

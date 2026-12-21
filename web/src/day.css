@@ -1,36 +1,99 @@
-.daybar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 24px 0 16px }
-.daybar:first-child { margin-top: 0 }
-.daybar h1,.daybar h2 { margin-right: auto }
-.daybar label { display: flex; align-items: center; gap: 4px }
-.daymetrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; color: var(--muted) }
-.daymetrics div { padding: 18px; display: flex; flex-direction: column; justify-content: space-between }
-.daymetrics strong { display: block; color: var(--text); font-size: clamp(20px,2vw,28px); margin-top: 6px }
-.daymetrics strong,.daybar h2,.dayrank,.dayticks { font-variant-numeric: tabular-nums }
-.daymetrics div:first-child strong { color: var(--accent) }
-.daymap,.dayplot{touch-action:none;cursor:grab;user-select:none;min-width:0}
-.daymap{background:var(--panel);position:relative;overflow:hidden;padding:14px 0;border-radius:8px}
-.daymap span{position:absolute;inset:1px auto 1px 0;border:2px solid var(--accent);box-shadow:0 0 0 1600px #10111988}
-.daylanes{display:grid;grid-template-columns:clamp(72px,13%,135px) minmax(0,1fr);margin:10px 0;overflow:hidden}
-.daylanes>div:first-child{padding-top:28px;background:#101119}
-.daydevice,.daylane{display:flex;align-items:center;position:relative;height:74px;border-bottom:1px solid var(--line);overflow:hidden}
-.daydevice{padding:5px;font-size:12px;overflow-wrap:anywhere}
-.dayticks{display:flex;height:28px;align-items:center;font-size:12px;color:var(--muted)}
-.dayticks span{width:25%}
-.myday .daylane button{position:absolute;display:block;border:0;border-radius:0;height:52px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:1px;text-align:left;background:color-mix(in srgb,currentColor 16%,transparent);border-top:3px solid currentColor;box-shadow:inset -1px 0 #151620;padding:0;text-indent:6px}
-.myday .daylane button:hover{background:#101119}
+.myday { font-variant-numeric:tabular-nums; min-width:0 }
+.daybar,.day-heading,.day-options,.day-pager,.day-legend,.day-entry,.dayrank,.day-legend>span { display:flex; align-items:center; gap:10px }
+.daybar,.day-heading,.day-legend { flex-wrap:wrap }
+.daybar h1 { margin:0 auto 0 4px; font-size:clamp(30px,4vw,48px); text-transform:uppercase; transform:skewX(-7deg); font-weight:800; letter-spacing:-.035em }
+.daybar h1 em { font-style:normal; color:var(--accent) }
+.daybar { margin-bottom:28px }
+:is(.daymetrics,.day-placeholders) { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:30px }
+:is(.daymetrics,.day-placeholders)>* { padding:4px 12px 4px 26px; border:none; border-left:1px solid var(--line); background:none; display:block; text-align:left; color:var(--muted); font:500 14px/1.5 var(--font); border-radius:0 }
+:is(.daymetrics,.day-placeholders)>:first-child { padding-left:0; border:none }
+:is(.daymetrics,.day-placeholders) strong { font:650 clamp(18px,2.1vw,30px)/1.35 var(--display); letter-spacing:-.05em; color:var(--text); display:block; margin:7px 0 }
+:is(.daymetrics,.day-placeholders) small,.day-entry small { font-size:13px; color:var(--muted); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+:is(.daymetrics,.day-placeholders)>:first-child strong,:is(.daymetrics,.day-placeholders) button:hover strong,.day-columns section:last-child h2 { color:var(--accent) }
+:is(.daymetrics,.day-placeholders) button:hover:enabled { background:var(--panel) }
+.day-overview,.day-legend { background:var(--panel); border:1px solid var(--line); padding:18px 22px }
+.day-overview { border-radius:6px 6px 0 0; border-bottom:none; padding-bottom:0 }
+.day-heading { justify-content:space-between; margin-bottom:14px }
+.day-heading h2 { font-size:18px }
+.day-options { gap:3px; background:var(--bg); padding:3px; border-radius:5px }
+.day-options button { padding:6px 13px; min-height:30px; background:none; border:0; font-size:13px; color:var(--muted) }
+.day-options button[aria-pressed=true] { background:var(--accent); color:var(--bg) }
+.daymap { position:relative; cursor:crosshair; touch-action:pan-y; user-select:none }
+.daymap canvas { display:block; width:100%; height:126px }
+.day-window { position:absolute; inset:0 auto; border-top:3px solid var(--accent); background:#ff829e25; cursor:grab; min-width:2px }
+.daymap:active { cursor:grabbing }
+.day-ticks { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin:6px 0 16px }
+.day-overview .tools { margin:0; color:var(--accent) }
+.day-legend { gap:4px 14px; border-radius:0 0 6px 6px; border-top:none; padding-top:12px }
+.day-legend button,.day-legend>span { padding:4px; min-height:30px; border:none; font-size:13px; background:none; color:var(--muted); max-width:180px; gap:6px }
+.day-legend i { width:8px; height:12px; background:var(--line); transform:skewX(-14deg); flex:none }
+.day-legend button[aria-pressed=true],.dayrank[aria-pressed=true] { background:var(--accent-bg); color:var(--accent) }
+.day-columns { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5%; padding:28px 0 56px }
+.day-columns section { min-width:0 }
+.day-columns .tools input[type=search] { flex:1; min-width:100px }
+.day-columns label { display:flex; gap:8px; align-items:center }
+.day-pager { justify-content:flex-end; color:var(--muted); font-size:13px }
+.day-pager button { font-size:22px; min-height:40px; padding:2px 12px }
+.day-entry,.dayrank { width:100%; border:0; border-top:1px solid var(--line); border-radius:0; background:none; padding:8px 0; min-height:50px; font-size:14px; text-align:left; font-weight:500 }
+.day-entry time { color:var(--muted); font-size:12px }
+.day-entry strong,.dayrank strong { margin-left:auto; text-align:right; min-width:75px }
+.day-entry span,.dayrank span,.day-legend button span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.dayrank span { flex:1.6 }
+.dayrank i { background:var(--control); height:6px; flex:1; transform:skewX(-14deg) }
+.dayrank b { display:block; height:100%; transform-origin:left }
+.day-clear { max-width:100%; overflow-wrap:anywhere; margin-bottom:12px; color:var(--accent) }
+@media(prefers-reduced-motion:no-preference) {
+  .dayrank b { animation:day-grow .38s ease-out }
+  @keyframes day-grow { from { transform:scaleX(0) } }
+  .myday button:active:enabled { transform:scale(.98) }
+}
+@media(max-width:900px) {
+  :is(.daymetrics,.day-placeholders) { grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:18px }
+  :is(.daymetrics,.day-placeholders)>:nth-child(odd) { border:none; padding-left:0 }
+  .day-columns { grid-template-columns:100%; gap:24px }
+  .day-columns section:last-child { grid-row:1 }
+}
+@media(max-width:620px) {
+  .daybar h1 { width:100% }
+  .daybar,.day-entry { gap:5px }
+  .daybar button,.daybar input[type=date] { padding:6px; font-size:13px }
+  :is(.daymetrics,.day-placeholders)>* { padding:0 4px 0 10px; font-size:12px }
+  :is(.daymetrics,.day-placeholders) strong { font-size:clamp(14px,4vw,20px) }
+  :is(.daymetrics,.day-placeholders) small { font-size:11px }
+  .day-overview,.day-legend { padding:12px }
+  .day-legend { gap:4px 8px; padding-top:0 }
+  .day-heading h2 { font-size:16px }
+  .day-options button { padding:5px 8px }
+  .day-entry time { width:63px; flex:none }
+  .day-entry strong { min-width:auto; flex:none }
+  .day-ticks { font-size:11px }
+}
 
-.dayrank { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto; gap: 14px; width: 100%; position: relative; text-align: left; margin-bottom: 6px; padding: 12px 16px; overflow: hidden; background: var(--panel) }
-.dayrank[aria-pressed=true] { border-color: var(--accent); background: #422638 }
-.dayrank span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.dayrank i { position: absolute; bottom: 0; left: 0; height: 2px; background: var(--accent) }
-.myday p { overflow-wrap: anywhere; margin-top: 12px }
-.myday p button { display: inline-flex }
-@media (max-width: 760px) {
-  .daybar h1,.daybar h2 { width: 100% }
-  .daymetrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px }
-  .daymetrics div { padding: 12px; font-size: 13px }
-  .dayticks span:nth-child(even) { visibility: hidden }
-  .dayrank { gap: 6px; padding: 10px 8px; font-size: 13px }
-  .daybar { gap: 6px }
-  .daybar button,.daybar select,.daybar input[type=date] { padding: 6px 8px; font-size: 13px }
+.day-placeholders strong,.day-placeholders small,.day-loading-line {
+  background:var(--control); border-radius:4px; height:1.35em; width:55%;
+}
+.day-placeholders small { height:1.5em; width:40% }
+.day-loading .day-overview h2 { margin-bottom:14px; font-size:18px }
+.day-loading-track {
+  height:126px;
+  background:repeating-linear-gradient(90deg,var(--control) 0 6px,transparent 6px 9px);
+}
+.day-loading-line { height:36px; width:min(240px,65%) }
+.day-loading .day-legend .day-loading-line { width:70%; height:30px }
+.day-loading-rows {
+  height:250px; margin-top:14px;
+  background:repeating-linear-gradient(transparent 0 14px,var(--panel) 14px 36px,transparent 36px 50px);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .day-loading-track,.day-loading-rows,.day-placeholders strong,.day-loading-line {
+    position:relative; overflow:hidden;
+  }
+  .day-loading-track::after,.day-loading-rows::after,.day-placeholders strong::after,.day-loading-line::after {
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(105deg,transparent 32%,#ff829e18 50%,transparent 68%);
+    animation:day-sweep 1.45s ease-in-out 180ms infinite both;
+  }
+  @keyframes day-sweep { from { transform:translateX(-75%) } to { transform:translateX(75%) } }
+  .daymetrics,.day-overview:not(.day-loading *) { animation:day-settle .2s ease-out }
+  @keyframes day-settle { from { opacity:.72 } }
 }

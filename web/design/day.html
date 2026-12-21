@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaze · Мой день · Макет</title>
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="type.css">
+<link rel="stylesheet" href="day-preview.css">
+<header><div class="wrap top">
+  <div class="gaze-logo"><gaze-eye aria-hidden="true"></gaze-eye>GAZE</div>
+  <span class="tag">Макет</span>
+  <a href="index.html">Каталог стилей ↗</a>
+</div></header>
+<main class="wrap">
+  <div class="title">
+    <h1>Мой <em>день</em></h1>
+    <div class="dates"><button aria-label="Предыдущий день" id="prev">‹</button><strong id="date"></strong><button aria-label="Следующий день" id="next">›</button></div>
+  </div>
+  <section class="summary" aria-label="Итоги дня">
+    <div>Активность<strong id="total"></strong><small id="span"></small></div>
+    <button id="longest">Дольше всего подряд<strong id="best"></strong><small id="where"></small></button>
+    <div>Переключения<strong id="changes"></strong><small id="rate"></small></div>
+    <button id="peak">Самый активный час<strong id="hour"></strong><small id="busy"></small></button>
+  </section>
+  <section class="overview">
+    <div class="heading"><h2>Ритм дня</h2><div class="scale" id="scale"><button aria-pressed="true">Весь день</button><button aria-pressed="false">3 часа</button></div></div>
+    <div class="chart">
+      <canvas role="slider" aria-label="Выбрать час" aria-valuemin="0" aria-valuemax="23" tabindex="0"></canvas>
+      <div id="ticks"></div>
+    </div>
+    <div id="legend"></div>
+  </section>
+  <div class="columns">
+    <section>
+      <div class="heading"><h2>Куда ушло время</h2><span id="period">За день</span></div>
+      <div id="rank"></div>
+    </section>
+    <section class="detail">
+      <div class="heading"><h2 id="window" aria-live="polite"></h2><div class="arrows"><button id="back" aria-label="На час назад">‹</button><button id="forward" aria-label="На час вперёд">›</button></div></div>
+      <div id="feed"></div>
+    </section>
+  </div>
+</main>
+<script src="eye.js"></script>
+<script src="day-preview.js"></script>
+</html>

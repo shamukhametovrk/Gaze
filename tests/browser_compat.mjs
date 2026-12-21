@@ -39,7 +39,7 @@ for (const channel of ['chrome', 'msedge']) {
     await page.locator('#confirm').fill(next)
     await page.getByRole('button', { name: 'Продолжить' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Нет', exact: true }).click()
-    await page.getByText('Пароль успешно изменён').waitFor()
+    await page.getByText('Пароль изменён').waitFor()
     await page.getByRole('button', { name: 'Выйти', exact: true }).click()
     await page.locator('#login-password').fill(next)
     await page.getByRole('button', { name: 'Войти в Gaze' }).click()

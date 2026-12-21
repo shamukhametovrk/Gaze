@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaze · Элементы управления</title>
+<link rel="stylesheet" href="../src/style.css">
+<link rel="stylesheet" href="type.css">
+<link rel="stylesheet" href="controls.css">
+<main>
+<header>
+  <a class="gaze-logo" href="index.html"><img src="assets/gaze-eye.svg" alt="">GAZE</a>
+  <nav><a href="index.html">Стиль</a><a href="eye.html">Движение глаза</a></nav>
+</header>
+<div class="intro">
+  <h1>Элементы<br><em>управления</em></h1>
+  <label class="toggle"><input type="checkbox" role="switch" id="slow">Замедлить в 3 раза</label>
+</div>
+<section>
+  <h2>Кнопки</h2>
+  <div class="grid">
+    <div><small>Основная</small><button class="action main" id="save"><span>Сохранить</span><i aria-hidden="true"></i></button></div>
+    <div><small>Вторичная</small><button class="action" id="reset">Сбросить <span aria-hidden="true">↺</span></button></div>
+    <div><small>Длительное действие</small><button class="action load" id="refresh"><i aria-hidden="true"></i><span>Обновить</span></button></div>
+    <div><small>Недоступна</small><button class="action main" disabled>Сохранить</button></div>
+  </div>
+  <span class="sr" role="status"></span>
+</section>
+<form autocomplete="off">
+<section>
+  <h2>Поля ввода</h2>
+  <div class="grid">
+    <label><small>Поиск</small><span class="search"><input type="search" placeholder="Найти приложение"></span></label>
+    <label><small>Имя устройства</small><input type="text" value="Ноутбук" placeholder="Введите имя"></label>
+    <label><small>Часы</small><input id="hours" type="text" inputmode="numeric" value="28" aria-invalid="true" aria-describedby="hint"><span id="hint">Введите от 0 до 23</span></label>
+    <label><small>Только чтение</small><input type="text" value="Windows" readonly></label>
+  </div>
+</section>
+<section>
+  <h2>Переключатели</h2>
+  <div class="grid">
+    <div><small>Сбор активности</small><label class="toggle"><input type="checkbox" role="switch" checked><span class="state"></span></label></div>
+    <div><small>Уведомления</small><label class="toggle"><input type="checkbox" role="switch"><span class="state"></span></label></div>
+    <div><small>Отображение</small><label class="toggle"><input type="checkbox" checked>Значки</label></div>
+    <div><small>Недоступен</small><label class="toggle"><input type="checkbox" role="switch" disabled>Автозапуск</label></div>
+  </div>
+</section>
+<section>
+  <h2>Выпадающие списки</h2>
+  <div class="grid">
+    <label><small>Период</small><select><option>Сегодня</option><option>Вчера</option><option>Неделя</option><option>Месяц</option></select></label>
+    <label><small>Устройство</small><select><option>Все устройства</option><option>Ноутбук</option><option>Телефон</option></select></label>
+    <label><small>Источник</small><select><option value="" disabled selected>Выберите источник</option><option>Приложения</option><option>Сайты</option></select></label>
+    <label><small>Недоступен</small><select disabled><option>Локальное время</option></select></label>
+  </div>
+</section>
+</form>
+</main>
+<script>
+const form = document.querySelector('form')
+const slow = document.querySelector('#slow')
+const hours = document.querySelector('#hours')
+const statusText = document.querySelector('[role=status]')
+slow.onchange = () => document.documentElement.style.setProperty('--pace', slow.checked ? 3 : 1)
+function validate() {
+  const valid = /^[0-9]{1,2}$/.test(hours.value) && Number(hours.value) <= 23
+  hours.setAttribute('aria-invalid', String(!valid))
+  document.querySelector('#hint').textContent = valid ? 'Верно' : 'Введите от 0 до 23'
+}
+hours.oninput = validate
+const switches = document.querySelectorAll('.state')
+switches.forEach(span => {
+  const input = span.previousElementSibling
+  input.setAttribute('aria-label', input.closest('div').querySelector('small').textContent)
+  input.onchange = () => { span.textContent = input.checked ? 'Включено' : 'Выключено' }
+  input.onchange()
+})
+function preview(button, loading) {
+  if (button.hasAttribute('aria-busy')) return
+  const label = button.querySelector('span')
+  const original = label.textContent
+  const pace = slow.checked ? 3 : 1
+  button.setAttribute('aria-busy', 'true')
+  if (loading) label.textContent = 'Обновление'
+  function done() {
+    button.setAttribute('aria-busy', 'false')
+    label.textContent = 'Готово'
+    statusText.textContent = original + ' — готово'
+    setTimeout(() => {
+      button.removeAttribute('aria-busy')
+      label.textContent = original
+      statusText.textContent = ''
+    }, 1100 * pace)
+  }
+  if (loading) setTimeout(done, 1400 * pace)
+  else done()
+}
+document.querySelector('#save').onclick = event => preview(event.currentTarget, false)
+document.querySelector('#refresh').onclick = event => preview(event.currentTarget, true)
+document.querySelector('#reset').onclick = () => {
+  form.reset()
+  validate()
+  switches.forEach(span => span.previousElementSibling.onchange())
+  statusText.textContent = 'Настройки сброшены'
+}
+</script>
+</html>
