@@ -37,6 +37,7 @@ class GazeApi:
         self.timeout = timeout
         self.token: str | None = None
         self.connected: bool | None = None
+        self.interval_revisions = False
         self.collector_name: str | None = None
         self.collector_name_prompt = False
         self._opener = urllib.request.build_opener(_NoRedirect())
@@ -102,6 +103,7 @@ class GazeApi:
             raise ApiError(0, {"code": "api_version_missing"})
         if version != API_VERSION:
             raise ApiError(0, {"code": "api_version_unsupported", "api_version": version})
+        self.interval_revisions = result.get("interval_revisions") is True
         self.connected = True
         return version
 

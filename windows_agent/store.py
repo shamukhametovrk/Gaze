@@ -48,6 +48,8 @@ class QueueStore:
             payload TEXT NOT NULL,
             state TEXT NOT NULL DEFAULT 'pending',
             reason TEXT NOT NULL DEFAULT '')""")
+        if "revision" not in {row[1] for row in self.db.execute("PRAGMA table_info(events)")}:
+            self.db.execute("ALTER TABLE events ADD COLUMN revision TEXT NOT NULL DEFAULT '0'")
         row = self.db.execute("SELECT value FROM meta WHERE key='collector_id'").fetchone()
         self.collector_id = row[0] if row else (collector_id or str(uuid.uuid4()))
         self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('collector_id',?)", (self.collector_id,))
@@ -140,12 +142,44 @@ class QueueStore:
                 return
 
     @synchronized
-    def add(self, event: dict[str, Any]) -> None:
+    def capability(self, url: str) -> bool:
+        row = self.db.execute("SELECT value FROM meta WHERE key=?", ("revisions:" + url,)).fetchone()
+        return bool(row and row[0] == "1")
+
+    @synchronized
+    def set_capability(self, url: str, enabled: bool) -> None:
+        self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)",
+                        ("revisions:" + url, "1" if enabled else "0"))
+        self.db.commit()
+
+    @synchronized
+    def active_event(self):
+        row = self.db.execute("SELECT value FROM meta WHERE key='active_event'").fetchone()
+        return json.loads(row[0]) if row else None
+
+    @synchronized
+    def add(self, event: dict[str, Any], active: bool | None = None) -> None:
+        revision = event.get("revision", 0)
+        if type(revision) is not int or not 0 <= revision < 2**64:
+            raise ValueError("Invalid interval revision")
         data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
         while True:
             try:
-                self.db.execute("INSERT INTO events(interval_id,payload) VALUES(?,?)", (event["interval_id"], data))
-                self.db.commit()
+                with self.db:
+                    row = self.db.execute("SELECT revision FROM events WHERE interval_id=?",
+                                          (event["interval_id"],)).fetchone()
+                    if row is None:
+                        self.db.execute("INSERT INTO events(interval_id,payload,revision) VALUES(?,?,?)",
+                                        (event["interval_id"], data, str(revision)))
+                    elif revision > int(row[0]):
+                        self.db.execute("UPDATE events SET payload=?,revision=? WHERE interval_id=?",
+                                        (data, str(revision), event["interval_id"]))
+                    else:
+                        raise ValueError("Interval revision must increase")
+                    if active is True:
+                        self.db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('active_event',?)", (data,))
+                    elif active is False:
+                        self.db.execute("DELETE FROM meta WHERE key='active_event'")
                 self._trim()
                 return
             except sqlite3.OperationalError as exc:
@@ -174,6 +208,18 @@ class QueueStore:
     def all(self) -> list[dict[str, Any]]:
         rows = self.db.execute("SELECT seq,interval_id,payload,state,reason FROM events ORDER BY seq").fetchall()
         return [{"seq": r[0], "interval_id": r[1], "event": json.loads(r[2]), "state": r[3], "reason": r[4]} for r in rows]
+
+    @synchronized
+    def matching(self, events: list[dict]) -> list[dict]:
+        return [event for event in events if self.db.execute(
+            "SELECT 1 FROM events WHERE interval_id=? AND revision=? AND state='pending'",
+            (event["interval_id"], str(event.get("revision", 0)))).fetchone()]
+
+    @synchronized
+    def acknowledge_events(self, events: list[dict]) -> None:
+        self.db.executemany("DELETE FROM events WHERE interval_id=? AND revision=?",
+                            [(e["interval_id"], str(e.get("revision", 0))) for e in events])
+        self.db.commit()
 
     @synchronized
     def acknowledge(self, ids: list[str]) -> None:
@@ -221,7 +267,7 @@ class QueueStore:
         try:
             with self.db:
                 self.db.execute("DELETE FROM events")
-                self.db.execute("DELETE FROM meta WHERE key='server_url'")
+                self.db.execute("DELETE FROM meta WHERE key IN ('server_url','active_event')")
         except sqlite3.OperationalError as exc:
             if (getattr(exc, "sqlite_errorcode", 0) & 0xff) not in (
                 sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_FULL,

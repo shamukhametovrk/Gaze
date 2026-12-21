@@ -7,7 +7,7 @@ import time
 from copy import copy
 from collections.abc import Callable
 from functools import wraps
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta, time as local_time
 
 from .api import ApiError, GazeApi
 from .platform_win import Clock, WindowsProbe
@@ -51,6 +51,19 @@ class Collector:
         self.last_wall: float | None = None
         self.system_suspended = False
         self.last_send = 0.0
+        self.revision = 0
+        self.checkpoint = None
+        self.revision_mode = False
+        self._target = ""
+        if self.store.server_url == self.api.base_url:
+            self.api.interval_revisions = self.store.capability(self.api.base_url)
+        # A crash leaves the last durable checkpoint open. Close it without
+        # counting time while the collector was not running.
+        recovered = self.store.active_event()
+        if recovered:
+            recovered["revision"] += 1
+            recovered["end_reason"] = "unknown"
+            self.store.add(recovered, active=False)
 
     @property
     @synchronized
@@ -104,19 +117,86 @@ class Collector:
             raise ValueError("The queued activity belongs to a different Gaze server. Sign out there first.")
         self.api.login(password, self.store.collector_id)
         self.store.set_server_url(self.api.base_url)
+        self.store.set_capability(self.api.base_url, bool(getattr(self.api, "interval_revisions", False)))
         self._session_generation += 1
         self._reset_sender()
         self._logging_out = False
         self.status = ("Сбор приостановлен" if self.paused else
                        "Сбор активен" if self.allowed else "Разрешите сбор активности")
 
+    def refresh_capability(self) -> None:
+        """Check a restored session once in the background without holding the sampling lock."""
+        with self._lock:
+            api = self.api
+            token = api.token
+            if not token or self._logging_out or self.store.server_url != api.base_url:
+                return
+            request = copy(api)
+            generation = self._session_generation
+        try:
+            request.check_api_version()
+        except (OSError, ApiError, ValueError):
+            return
+        with self._lock:
+            if (self.api is not api or api.token != token or self._logging_out
+                    or generation != self._session_generation or api.base_url != request.base_url
+                    or self.store.server_url != api.base_url):
+                return
+            api.interval_revisions = request.interval_revisions
+            api.api_url = request.api_url
+            self.store.set_capability(api.base_url, api.interval_revisions)
+
     def _show_status(self, message: str) -> None:
         self.status = message
+
+    def _record_revision(self, reason: str, end: float) -> None:
+        if self.started is None or end <= self.started:
+            return
+        self.revision += 1
+        event = {
+            "interval_id": self.current_id,
+            "revision": self.revision,
+            "collector_id": self.store.collector_id,
+            "source": "windows_agent",
+            "target_type": "application",
+            "target_id": self._target,
+            "measurement_basis": "windows_foreground_process",
+            "started_at": iso(self.started),
+            "ended_at": iso(end),
+            "end_reason": reason,
+        }
+        self.store.add(event, active=reason == "periodic_flush")
+        self.checkpoint = end
+
+    @staticmethod
+    def _next_midnight(timestamp: float) -> float:
+        tomorrow = datetime.fromtimestamp(timestamp).date() + timedelta(days=1)
+        return datetime.combine(tomorrow, local_time.min).timestamp()
+
+    def _advance_revisions(self, end: float) -> None:
+        while self.current_id is not None and self.started is not None:
+            midnight = self._next_midnight(self.started)
+            checkpoint = (self.checkpoint if self.checkpoint is not None else self.started) + 60
+            boundary = min(midnight, checkpoint)
+            if boundary > end:
+                return
+            if boundary == midnight:
+                self._record_revision("day_boundary", boundary)
+                target = self._target
+                self._start(target, boundary)
+            else:
+                self._record_revision("periodic_flush", boundary)
 
     def _finish(self, reason: str, ended: float | None = None) -> None:
         if self.current_id is None or self.started is None:
             return
         end = ended if ended is not None else self.clock.now()
+        if self.revision_mode:
+            self._advance_revisions(end)
+            if self.started is not None and end > self.started:
+                self._record_revision(reason, end)
+            self.current_id = self.started = None
+            return
         cursor = self.started
         while end > cursor:
             boundary = min(end, cursor + 60)
@@ -142,6 +222,9 @@ class Collector:
         self.current_id = str(uuid.uuid4())
         self.started = now
         self._target = target
+        self.revision = 0
+        self.checkpoint = None
+        self.revision_mode = bool(getattr(self.api, "interval_revisions", False))
 
     @synchronized
     def system_suspend(self) -> None:
@@ -214,6 +297,8 @@ class Collector:
                     self._finish("target_changed", now)
                 if self.current_id is None:
                     self._start(active.target_id[:255], now)
+                elif self.revision_mode:
+                    self._advance_revisions(now)
                 elif now - self.started >= 60:
                     last_start = self.started
                     boundary = last_start + ((now - last_start) // 60) * 60
@@ -261,6 +346,11 @@ class Collector:
                     # Never send a persisted token or queue to a changed/unbound host.
                     self._show_status("Адрес Gaze изменён; требуется повторный вход")
                     return
+                if not getattr(api, "interval_revisions", False):
+                    events = [event for event in events if "revision" not in event]
+                    if not events:
+                        self._show_status("Сервер не поддерживает версии интервалов; очередь сохранена")
+                        return
                 token = api.token
                 if not token:
                     self._show_status("Ожидается подключение к системе")
@@ -282,8 +372,7 @@ class Collector:
                         return False
                     # Sampling may have evicted entries while an earlier
                     # sub-batch was in flight. Never retry those entries.
-                    queued = self.store.pending_ids([item["interval_id"] for item in batch])
-                    batch = [item for item in batch if item["interval_id"] in queued]
+                    batch = self.store.matching(batch)
                     if not batch:
                         return True
                 try:
@@ -319,11 +408,14 @@ class Collector:
                             if not rejected and (errors or error.code != "invalid_event"):
                                 return False
                             if rejected:
+                                valid_ids = {item["interval_id"] for item in self.store.matching(batch)}
+                                rejected = {key: value for key, value in rejected.items() if key in valid_ids}
                                 self.store.reject(rejected)
                                 rest = [item for item in batch if item["interval_id"] not in rejected]
                             elif len(batch) == 1:
                                 reason = str(error.body.get("message", "Ошибка пакета"))[:1024]
-                                self.store.reject({batch[0]["interval_id"]: reason})
+                                if self.store.matching(batch):
+                                    self.store.reject({batch[0]["interval_id"]: reason})
                                 return True
                             else:
                                 rest = None
@@ -338,7 +430,7 @@ class Collector:
                     if not current():
                         return False
                     api.connected = True
-                    self.store.acknowledge([event["interval_id"] for event in batch])
+                    self.store.acknowledge_events(batch)
                     return True
 
             deliver(events)
