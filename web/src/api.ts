@@ -18,7 +18,12 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
     throw Object.assign(new Error('Требуется HTTPS'), { code: 'https_required' }) as ApiError
   }
   let response: Response
-  try { response = await fetch(`/api${path}`, { credentials: 'same-origin', ...init, headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers } }) }
+  try {
+    response = await fetch(`/api${path}`, {
+      ...init, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+      headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
+    })
+  }
   catch { throw Object.assign(new Error('Ошибка подключения'), { code: 'network_error' }) as ApiError }
   if (!response.ok) {
     let payload: { code?: string; message?: string } = {}

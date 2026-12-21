@@ -1,9 +1,25 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api, errorText } from './api'
 
-afterEach(() => { vi.restoreAllMocks(); localStorage.setItem('gaze-language', 'ru') })
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.setItem('gaze-language', 'ru') })
 
 describe('API client', () => {
+  it.each(['http://gaze.test', 'http://localhost.example', 'http://127.0.0.2'])('blocks login to %s', async url => {
+    vi.stubGlobal('location', new URL(url))
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    await expect(api.login('test')).rejects.toMatchObject({ code: 'https_required' })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['https://gaze.test', 'http://localhost:8000', 'http://127.0.0.1:8000'])('allows %s without redirects', async url => {
+    vi.stubGlobal('location', new URL(url))
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 201 }))
+    await api.login('test')
+    expect(fetch).toHaveBeenCalledWith('/api/auth/sessions', expect.objectContaining({
+      mode: 'same-origin', redirect: 'error',
+    }))
+  })
+
   it('creates a web session without exposing token handling to JavaScript', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 201 }))
     await api.login('long-password')
