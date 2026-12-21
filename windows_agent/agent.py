@@ -311,7 +311,7 @@ class Collector:
     def _schedule_flush(self) -> None:
         """Send in the background so network timeouts never pause sampling."""
         with self._lock:
-            if self._flush_in_flight or self._logging_out:
+            if self._flush_in_flight or self._logging_out or not self.api.token:
                 return
             self._flush_in_flight = True
             send_lock = self._send_lock
@@ -466,9 +466,6 @@ class Collector:
 
         def revoke():
             try:
-                if not cleanup_ok:
-                    result.append(False)
-                    return
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     result.append(False)
@@ -478,6 +475,14 @@ class Collector:
                 result.append(False)
 
         try:
+            # Keep the login gate closed while a transient SQLite lock clears.
+            # Never leave a cleanup worker running against a later session.
+            while not cleanup_ok:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                time.sleep(min(0.05, remaining))
+                cleanup_ok = self.store.retry_session_cleanup()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return False

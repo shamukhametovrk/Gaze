@@ -119,3 +119,38 @@ def test_marker_write_failure_does_not_keep_session_alive(tmp_path, monkeypatch)
     finally:
         other.close()
         store.close()
+
+
+@pytest.mark.parametrize("lock", ["BEGIN IMMEDIATE", "BEGIN EXCLUSIVE"])
+def test_logout_retries_cleanup_before_revocation(tmp_path, lock):
+    from types import SimpleNamespace
+    from windows_agent.agent import Collector
+
+    path = tmp_path / "queue.sqlite3"
+    store = QueueStore(path)
+    store.set_server_url("https://gaze.example")
+    calls = []
+
+    def revoke(timeout):
+        calls.append((store.all(), store.active_event(), store.server_url, timeout))
+        return True
+
+    api = SimpleNamespace(token="old", base_url=store.server_url, logout=revoke)
+    collector = Collector(store, api, probe=object())
+    store.add({"interval_id": "old", "revision": 1}, active=True)
+    other = sqlite3.connect(path)
+    try:
+        other.execute(lock)
+        deadline = time.monotonic() + 1
+        collector.begin_logout(deadline)
+        assert not api.token and store._cleanup_marker.exists()
+        other.rollback()
+        assert collector.logout()
+        assert len(calls) == 1
+        rows, active, server, timeout = calls[0]
+        assert (rows, active, server) == ([], None, None)
+        assert 0 < timeout <= 1
+        assert not store._cleanup_marker.exists()
+    finally:
+        other.close()
+        store.close()

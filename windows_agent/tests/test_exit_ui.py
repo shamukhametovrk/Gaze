@@ -90,3 +90,15 @@ def test_restart_ignores_stale_vault_after_logout_or_server_change():
         app.store.server_url = binding
         app._restore_session()
         assert app.api.token is None
+
+
+def test_signed_out_tray_does_not_read_locked_queue():
+    window = GazeWindow.__new__(GazeWindow)
+    window.language = Variable("en")
+    window.consent_var = Variable(True)
+    window.api = SimpleNamespace(token=None)
+    window.eye_state = "idle"
+    states = []
+    window.tray = SimpleNamespace(set_status=lambda *args: states.append(args))
+    window._sync_tray()
+    assert states == [(window.tray_status(), "idle")]

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import locale
 import os
+import sqlite3
 import sys
 import threading
 import time
@@ -606,6 +607,8 @@ class GazeWindow:
             self.store.pending_count, self.store.dropped_count)
 
     def tray_summary(self):
+        if not self.api.token:
+            return self.tray_status()
         network = ""
         if getattr(self.api, "connected", None) is False:
             network = "Нет связи · " if self.language.get() == "ru" else "Offline · "
@@ -674,6 +677,8 @@ class GazeWindow:
         if self.tray:
             self.tray.language = self.language.get()
             self.tray.set_status(self.tray_summary(), state)
+            if not self.api.token:
+                return
             dropped = self.store.dropped_count
             if dropped > self._last_dropped_count:
                 self.tray.warn_loss(dropped - self._last_dropped_count)
@@ -899,10 +904,15 @@ class GazeWindow:
             self.feedback.configure(text=self.t(self.collector.status))
             self._page(self._main_page())
         self.status.configure(text=self.window_status())
-        self.queue_label.configure(text=self.queue_status())
         self.pause_button.configure(text=self.t("Resume collection") if self.collector.paused
                                     else self.t("Pause collection"))
-        self._sync_tray()
+        try:
+            self.queue_label.configure(text=self.queue_status() if self.api.token else "")
+            self._sync_tray()
+        except sqlite3.OperationalError as exc:
+            # Keep the refresh loop alive when a lock predates the logout click.
+            if (getattr(exc, "sqlite_errorcode", 0) & 0xff) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise
         self.root.after(500, self._refresh)
 
     def run(self):
