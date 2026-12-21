@@ -1,6 +1,6 @@
 import {createRequire} from "node:module";
 import {execFileSync} from "node:child_process";
-import {mkdtempSync, readdirSync, statSync, readFileSync, writeFileSync, rmSync} from "node:fs";
+import {mkdtempSync, readFileSync, writeFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
 import {setTimeout as wait} from "node:timers/promises";
@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 const require = createRequire(import.meta.url);
 const {chromium} = require(process.env.PLAYWRIGHT_PATH || "playwright");
 const root = resolve("browser_extension");
+const manualAccess = process.env.GAZE_MANUAL_ACCESS === "1";
 const version = JSON.parse(readFileSync(join(root, "manifest.json"))).version;
 
 async function until(check) {
@@ -50,7 +51,7 @@ for (const channel of ["chrome", "msedge"]) {
     manifest.optional_permissions = [];
     writeFileSync(file, JSON.stringify(manifest));
     const launch = () => chromium.launchPersistentContext(join(temp, "profile"), {
-      channel, headless: true, locale: "en-US", ignoreDefaultArgs: ["--disable-extensions"],
+      channel, headless: !manualAccess, locale: "en-US", ignoreDefaultArgs: ["--disable-extensions"],
       args: ["--enable-unsafe-extension-debugging", "--disable-background-networking"]
     });
     ctx = await launch();
@@ -92,17 +93,20 @@ for (const channel of ["chrome", "msedge"]) {
     assert.equal(await popup.evaluate(() => chrome.runtime.getManifest().version), version);
     console.log(channel, ctx.browser().version(), "offline upgrade passed");
 
-    await ctx.close();
-    ctx = await launch();
-    ctx.setDefaultTimeout(6000);
-    await ctx.setOffline(true);
-    const restarted = await ctx.browser().newBrowserCDPSession();
-    const extensions = await restarted.send("Extensions.getExtensions");
-    if (!extensions.extensions.some(item => item.id === id && item.enabled)) {
-      assert.equal((await restarted.send("Extensions.loadUnpacked", {path: ext})).id, id);
+    async function reopenOffline() {
+      await ctx.close();
+      ctx = await launch();
+      ctx.setDefaultTimeout(6000);
+      await ctx.setOffline(true);
+      const restarted = await ctx.browser().newBrowserCDPSession();
+      const extensions = await restarted.send("Extensions.getExtensions");
+      if (!extensions.extensions.some(item => item.id === id && item.enabled)) {
+        assert.equal((await restarted.send("Extensions.loadUnpacked", {path: ext})).id, id);
+      }
+      popup = await ctx.newPage();
+      await popup.goto(`chrome-extension://${id}/popup.html`);
     }
-    popup = await ctx.newPage();
-    await popup.goto(`chrome-extension://${id}/popup.html`);
+    await reopenOffline();
     assert.deepEqual(await popup.evaluate(snapshot), before);
     assert.ok(await popup.evaluate(() => chrome.permissions.contains({permissions:["tabs"]})));
     console.log(channel, "restart passed");
@@ -150,26 +154,44 @@ for (const channel of ["chrome", "msedge"]) {
     assert.deepEqual((await popup.evaluate(snapshot)).settings, before.settings);
     console.log(channel, "tabs revoke passed");
 
+    if (manualAccess) {
+      await popup.bringToFront();
+      console.log(channel, "Confirm tabs access in the browser dialog");
+      await popup.getByRole("button", {name: "Grant access"}).click();
+      const deadline = Date.now() + 150_000;
+      while (!await popup.evaluate(() => chrome.permissions.contains({permissions: ["tabs"]}))) {
+        assert.ok(Date.now() < deadline, "Tabs permission was not restored");
+        await wait(500);
+      }
+      assert.deepEqual((await popup.evaluate(snapshot)).settings, before.settings);
+      console.log(channel, "tabs restored, session and pause preserved");
+    }
+
     // Exercise the same queue implementation against the browser's real IndexedDB.
     const bundle = createRequire(join(root, "package.json"))("esbuild").buildSync({
       entryPoints: [join(root, "src/queue.ts")], bundle: true, write: false, globalName: "queue"
     }).outputFiles[0].text;
     await popup.evaluate(bundle + ";globalThis.queue=queue;void 0");
-    const stats = await popup.evaluate(async sample => {
+    const cycles = Number(process.env.GAZE_QUEUE_CYCLES || 1);
+    assert.ok(Number.isSafeInteger(cycles) && cycles > 0);
+    const [stats, actual, expected] = await popup.evaluate(async ({sample, cycles}) => {
       const owner = JSON.stringify(["https://example.org", sample.collector_id]);
-      for (let i = 0; i <= queue.MAX_RECORDS; i++) {
-        await queue.add(owner, {...sample, interval_id: crypto.randomUUID(), target_id: i + ".example.org"});
+      const retained = [];
+      for (let i = 0; i <= queue.MAX_RECORDS * cycles; i++) {
+        const event = {...sample, interval_id: crypto.randomUUID(), target_id: i + ".example.org"};
+        await queue.add(owner, event);
+        retained.push(event);
+        if (retained.length > queue.MAX_RECORDS) retained.shift();
       }
-      return [await queue.counts(), (await queue.pending(owner, 1))[0].target_id];
-    }, before.events[0].event);
-    assert.deepEqual(stats, [{pending: 1024, rejected: 0, lost: 1}, "1.example.org"]);
-    await ctx.close();
-    ctx = undefined;
-    const profile = join(temp, "profile", "Default");
-    const db = join(profile, "IndexedDB", `chrome-extension_${id}_0.indexeddb.leveldb`);
-    const bytes = readdirSync(db).reduce((sum, file) => sum + statSync(join(db, file)).size, 0);
-    assert.ok(bytes > 0 && bytes <= 10_000_000);
-    console.log(channel, "oldest evicted; IndexedDB bytes:", bytes);
+      const rows = await queue.pending(owner, queue.MAX_RECORDS);
+      return [await queue.counts(), rows, retained];
+    }, {sample: before.events[0].event, cycles});
+    assert.deepEqual(stats, {pending: 1024, rejected: 0, lost: 1024 * (cycles - 1) + 1});
+    assert.deepEqual(actual, expected);
+    await reopenOffline();
+    const reopened = await popup.evaluate(snapshot);
+    assert.deepEqual(reopened.events.map(row => row.event), expected);
+    console.log(channel, "FIFO and retained records verified after restart:", expected.length);
   } finally {
     await ctx?.close();
     rmSync(temp, {recursive: true, force: true, maxRetries: 5});
