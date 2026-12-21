@@ -158,3 +158,5 @@ input::placeholder { color: #a7aabe }
   .stat-row { gap: 8px }
   .dialog-actions { gap: 6px }
 }
+.activity-icon { vertical-align: -3px; flex: none }
+.myday .activity-icon { margin-right: 6px }

@@ -1,3 +1,4 @@
+import { TargetIcon } from './TargetIcon'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, api, errorText, isUnauthorized } from './api'
 import './day.css'
@@ -167,6 +168,15 @@ function Timeline({items,midnight,length,t,names}:{items:Segment[];midnight:numb
   const ranking=[...groups].map(([id,list])=>({id,count:list.length,time:summary(list).total})).sort((a,b)=>b.time-a.time)
   const denom=ranking.reduce((sum,r)=>sum+r.time,0)
   const plot=useRef<HTMLDivElement>(null)
+  const [plotWidth,setPlotWidth]=useState(0)
+  useEffect(()=>{
+    const node=plot.current!
+    setPlotWidth(node.clientWidth)
+    if(typeof ResizeObserver==='undefined')return
+    const observer=new ResizeObserver(()=>setPlotWidth(node.clientWidth))
+    observer.observe(node)
+    return ()=>observer.disconnect()
+  },[])
   const drag=useRef<{x:number;left:number;scale:number}|null>(null)
   const current=useRef(view)
   const zoom=useRef({frame:0,target:0})
@@ -220,7 +230,7 @@ function Timeline({items,midnight,length,t,names}:{items:Segment[];midnight:numb
       const muted=selected&&(key(s)!==selected||group!=='device'&&group!==s.item.target_type)
       const style={left:100*(a-from)/width+'%',width:100*(b-a)/width+'%',color:color(name),opacity:muted?.2:1}
       return <button key={s.item.interval_id} style={style}
-        title={name+' · '+clock(s.a)+' – '+clock(s.b)} onClick={()=>show(s)}>{(b-a)/width>.04?name:''}</button>
+        title={name+' · '+clock(s.a)+' – '+clock(s.b)} onClick={()=>show(s)}>{(b-a)/width*plotWidth>=48 && <><TargetIcon kind={s.item.target_type} name={name}/>{name}</>}</button>
     })
   }
   return <>
@@ -260,7 +270,7 @@ function Timeline({items,midnight,length,t,names}:{items:Segment[];midnight:numb
         {tracks.map((list,i)=><div className="daylane" key={list[0].item.collector_id}>{bars(visible(indexed[i]))}</div>)}
       </div>
     </div>
-    {detail&&<p>{detail.item.target_id} · {device(detail)} · {clock(detail.a)} – {clock(detail.b)} · {duration(detail.b-detail.a)} <button onClick={()=>show(undefined)}>×</button></p>}
+    {detail&&<p><TargetIcon kind={detail.item.target_type} name={detail.item.target_id}/>{detail.item.target_id} · {device(detail)} · {clock(detail.a)} – {clock(detail.b)} · {duration(detail.b-detail.a)} <button onClick={()=>show(undefined)}>×</button></p>}
     <div className="daybar"><h2>{t('Распределение времени','Time breakdown')}</h2>
       <select aria-label={t('Группировка','Group by')} value={group} onChange={e=>{setGroup(e.target.value);select('')}}>
         <option value="application">{t('Приложения','Apps')}</option><option value="website">{t('Сайты','Sites')}</option><option value="device">{t('Устройства','Devices')}</option>
@@ -269,7 +279,7 @@ function Timeline({items,midnight,length,t,names}:{items:Segment[];midnight:numb
     </div>
     {!ranking.length?t('Нет данных','No data'):ranking.map(r=><button className="dayrank" key={r.id} aria-pressed={selected===r.id}
       onClick={()=>select(selected===r.id?'':r.id)}>
-      <span>{r.id}</span><span>{r.count} {t('инт.','intervals')}</span><span>{(100*r.time/denom).toFixed(1)}%</span><strong>{duration(r.time)}</strong>
+      <span>{group!=='device' && <TargetIcon kind={group==='website'?'website':'application'} name={r.id}/>}{r.id}</span><span>{r.count} {t('инт.','intervals')}</span><span>{(100*r.time/denom).toFixed(1)}%</span><strong>{duration(r.time)}</strong>
       <i style={{width:100*r.time/denom+'%'}}/>
     </button>)}
     <p>{t('Доля от суммы времени групп. В сводке дня пересечения учитываются один раз.','Shares use the sum of group durations. Daily totals count overlaps once.')}</p>

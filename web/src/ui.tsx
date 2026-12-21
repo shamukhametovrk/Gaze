@@ -1,3 +1,4 @@
+import { TargetIcon } from './TargetIcon'
 import Day from './Day'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Activity, api, Collector, CollectorSession, errorText, isUnauthorized, Page, Source } from './api'
@@ -174,7 +175,7 @@ function ActivityRow({ item, collectorName }: { item: Activity; collectorName?: 
   const duration = language === 'en'
     ? seconds < 60 ? `${seconds} sec` : `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} sec` : ''}`
     : seconds < 60 ? `${seconds} сек` : `${Math.floor(seconds / 60)} мин${seconds % 60 ? ` ${seconds % 60} сек` : ''}`
-  return <tr><td><div className="target-cell"><span className={`target-icon ${item.target_type}`}><Globe2 size={16}/></span><div><strong>{item.target_id}</strong><span>{item.target_type === 'website' ? 'Веб-сайт' : 'Приложение'}</span></div></div></td><td><span className={`device-badge ${item.source}`}><Icon size={14}/>{collectorName || sourceNames[item.source]}</span></td><td><div className="time-cell">{dateLabel(item.started_at)}<span>до {new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(item.ended_at))}</span></div></td><td><span className="duration">{duration}</span></td></tr>
+  return <tr><td><div className="target-cell"><span className={`target-icon ${item.target_type}`}><TargetIcon kind={item.target_type} name={item.target_id}/></span><div><strong>{item.target_id}</strong><span>{item.target_type === 'website' ? 'Веб-сайт' : 'Приложение'}</span></div></div></td><td><span className={`device-badge ${item.source}`}><Icon size={14}/>{collectorName || sourceNames[item.source]}</span></td><td><div className="time-cell">{dateLabel(item.started_at)}<span>до {new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(item.ended_at))}</span></div></td><td><span className="duration">{duration}</span></td></tr>
 }
 
 function Empty({ icon, title, text, action }: { icon: React.ReactNode; title: string; text: string; action?: React.ReactNode }) { return <div className="empty-card"><div className="empty-icon">{icon}</div><h3>{title}</h3><p>{text}</p>{action}</div> }
