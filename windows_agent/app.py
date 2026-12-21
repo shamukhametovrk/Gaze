@@ -584,6 +584,8 @@ class GazeWindow:
             messagebox.showerror("Gaze", str(exc))
 
     def show(self):
+        if not self.root.winfo_ismapped():
+            self._closed_eye()
         self.root.deiconify()
         self.root.state("normal")
         self.root.lift()
@@ -623,6 +625,16 @@ class GazeWindow:
         if event is not None and event.widget is not self.root:
             return
         self._stop_eye()
+        self._closed_eye()
+        self.eye_timer = self.root.after(400, self._open_eye)
+
+    def _closed_eye(self):
+        strip = self.eye_strips[self.eye_state or "idle"]
+        self.root.tk.call(str(self.eye_frame), "copy", str(strip), "-from", 0, 0, 64, 64,
+                          "-to", 0, 0, "-compositingrule", "set")
+        self.brand.configure(image=self.eye_frame)
+
+    def _open_eye(self):
         self.eye_started = time.monotonic()
         self._draw_eye()
 
@@ -905,6 +917,8 @@ class GazeWindow:
         self._agent_thread = threading.Thread(
             target=self.collector.run, args=(lambda: self._closing,), daemon=True)
         self._agent_thread.start()
+        if self.api.token:
+            self._start_worker(self.collector.refresh_capability)
         if self._background and self.config.get("consent") and self.api.token:
             self.root.withdraw()
         else:

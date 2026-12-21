@@ -69,10 +69,31 @@ def test_close_hides_window_and_explains_tray_once(tmp_path, monkeypatch):
 def test_show_restores_and_focuses_the_existing_window():
     app = GazeWindow.__new__(GazeWindow)
     app.root = Root()
+    app.root.winfo_ismapped = lambda: False
+    app._closed_eye = lambda: app.root.calls.append("closed")
 
     app.show()
 
+    assert app.root.calls == ["closed", "deiconify", ("state", "normal"), "lift", "focus"]
+    app.root.calls.clear()
+    app.root.winfo_ismapped = lambda: True
+    app.show()
     assert app.root.calls == ["deiconify", ("state", "normal"), "lift", "focus"]
+
+
+def test_eye_waits_closed_and_cancels_pending_open_on_hide():
+    app = GazeWindow.__new__(GazeWindow)
+    app.root = Root()
+    app.eye_timer = None
+    app._closed_eye = lambda: app.root.calls.append("closed")
+    app.root.after = lambda delay, callback: (delay, callback)
+    app.root.after_cancel = lambda timer: app.root.calls.append(timer)
+    app._animate_eye()
+    assert app.root.calls == ["closed"]
+    assert app.eye_timer == (400, app._open_eye)
+    app._stop_eye()
+    assert app.root.calls[-1] == (400, app._open_eye)
+    assert app.eye_timer is None
 
 
 def test_tray_status_covers_login_consent_and_pause():
