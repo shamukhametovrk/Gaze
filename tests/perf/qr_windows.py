@@ -1,7 +1,7 @@
 """Measure QR-001 and QR-005 with the native Windows collector and a disposable local API.
 
 Set INITIAL_PASSWORD and run on an interactive Windows desktop. The test
-waits for two real 60-second periodic intervals without changing foreground focus.
+waits for two consecutive periodic checkpoints without changing foreground focus.
 """
 from datetime import datetime
 import http.client
@@ -29,13 +29,17 @@ results = {}
 guard = threading.Lock()
 
 
+def identity(event):
+    return event["interval_id"], event.get("revision", 0)
+
+
 class MeasuredStore(QueueStore):
-    def add(self, event):
+    def add(self, event, active=None):
         # Record formation before the production SQLite write.
         with guard:
-            intervals[event["interval_id"]] = event.copy()
-            formed[event["interval_id"]] = (time.monotonic(), event["end_reason"])
-        super().add(event)
+            intervals[identity(event)] = event.copy()
+            formed[identity(event)] = (time.monotonic(), event["end_reason"])
+        super().add(event, active=active)
 
 
 class MeasuredConnection(http.client.HTTPConnection):
@@ -66,7 +70,7 @@ class MeasuredApi(GazeApi):
         )
 
     def send(self, events, timeout=None):
-        trace.ids = [event["interval_id"] for event in events]
+        trace.ids = [identity(event) for event in events]
         trace.started = False
         ok = False
         try:
@@ -119,21 +123,29 @@ def main():
                     query = urlencode({"from": event["started_at"], "to": event["ended_at"],
                                        "collector_id": event["collector_id"]})
                     _, page = api._request("GET", "/activity-intervals?" + query)
-                    if sum(item["interval_id"] == key for item in page["items"]) != 1:
+                    matches = [item for item in page["items"] if item["interval_id"] == key[0]]
+                    if len(matches) != 1 or matches[0].get("revision", 0) < key[1]:
                         raise RuntimeError("Acknowledged interval missing or duplicated.")
                     start = datetime.fromisoformat(event["started_at"]).timestamp()
+                    if key[1] > 1:
+                        previous = intervals.get((key[0], key[1] - 1))
+                        if previous:
+                            start = datetime.fromisoformat(previous["ended_at"]).timestamp()
                     now = time.time()
                     excluded = 0.0
                     if os.environ.get("QR_PAUSE_FILE"):
                         pause = json.loads(Path(os.environ["QR_PAUSE_FILE"]).read_text())
                         excluded = max(0, min(now, pause["end"]) - max(start, pause["start"]))
                     visible[key] = now - start - excluded
-                    print(f"Activity start to history read: {visible[key]:.3f}s", flush=True)
+                    print(f"Activity start to history read: {visible[key]:.3f}s "
+                          f"(revision {key[1]})", flush=True)
                     if not 0 <= visible[key] <= 120:
                         raise RuntimeError("QR-005: history delay outside bounds.")
                 observed = [intervals[key] for key in visible]
                 if not any(a["end_reason"] == b["end_reason"] == "periodic_flush"
-                           and a["ended_at"] == b["started_at"] and a["target_id"] == b["target_id"]
+                           and a["target_id"] == b["target_id"]
+                           and ((a["interval_id"] == b["interval_id"] and a.get("revision", 0) + 1 == b.get("revision"))
+                                if api.interval_revisions else a["ended_at"] == b["started_at"])
                            for a, b in zip(observed, observed[1:])):
                     time.sleep(0.1)
                     continue

@@ -1,6 +1,6 @@
 # Как пользоваться Gaze
 
-[Подключите агент Windows](windows.md) и [откройте свой сайт](web.md).
+[Подключите агент Windows](windows.md) или [расширение браузера](browser.md) и [откройте свой сайт](web.md).
 
 ![Страница «Мой день»](../assets/product/my-day.png)
 

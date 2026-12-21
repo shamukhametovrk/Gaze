@@ -1,5 +1,5 @@
 -- Run once in a new, empty benchmark database, after API startup.
-INSERT INTO activity_intervals
+INSERT INTO activity_intervals (interval_id, collector_id, source, target_type, target_id, measurement_basis, started_at, ended_at, end_reason, received_at)
 WITH toDateTime64(toStartOfDay(now('UTC')),6,'UTC') - INTERVAL 140 DAY
      + toIntervalMicrosecond(intDiv(number,10)*60480000 + (number%10)*1000) AS ts
 SELECT reinterpretAsUUID(MD5(toString(number))),

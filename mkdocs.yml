@@ -77,6 +77,7 @@ nav:
       - Сервер Linux: guide/server.md
       - Веб-интерфейс: guide/web.md
       - Агент Windows: guide/windows.md
+      - Расширение Chrome и Edge: guide/browser.md
   - Руководство пользователя: guide/usage.md
   - Разработчикам:
       - Продукт: product/description.md
