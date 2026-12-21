@@ -133,3 +133,41 @@ def test_versioned_parquet_round_trip(clickhouse, tmp_path, monkeypatch):
         assert store.query("SELECT revision, dateDiff('second', started_at, ended_at) FROM restored").result_rows == [(40, 2400)]
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_reset_after_streaming_insert_keeps_exactly_one_copy(clickhouse, monkeypatch, committed):
+    """Lose the connection after consuming the body, before or after commit."""
+    from urllib3.exceptions import ProtocolError
+
+    settings, initialize = clickhouse
+    store = initialize()
+    original = store.http.request
+    reset = False
+
+    def request(method, url, **kwargs):
+        nonlocal reset
+        body = kwargs.get("body")
+        if not reset and hasattr(body, "__next__"):
+            reset = True
+            if committed:
+                response = original(method, url, **kwargs)
+                assert response.status == 200
+                response.close()
+            else:
+                assert b"".join(body)
+            try:
+                raise ConnectionResetError()
+            except ConnectionResetError as exc:
+                raise ProtocolError("connection reset") from exc
+        return original(method, url, **kwargs)
+
+    try:
+        monkeypatch.setattr(store.http, "request", request)
+        items = [make_event(), make_event()]
+        assert activity._save_versions(store, settings, items) == []
+        assert reset
+        rows = store.query("SELECT interval_id FROM activity_intervals").result_rows
+        assert sorted(row[0] for row in rows) == sorted(item.interval_id for item in items)
+    finally:
+        store.close()

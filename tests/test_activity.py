@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
 from clickhouse_connect.driver.binding import bind_query
+from clickhouse_connect.driver.exceptions import DatabaseError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -203,3 +205,16 @@ def test_client_closed_on_failed_projection_setup(monkeypatch):
     with pytest.raises(RuntimeError, match="DDL failure"):
         activity.init_activity_db(None)
     assert fake.closed
+
+
+@pytest.mark.parametrize(("message", "attempts"), [
+    ("Code: 62. DB::Exception: Empty query. (SYNTAX_ERROR)", 2),
+    ("Code: 62. DB::Exception: Syntax error.", 1),
+])
+def test_insert_retry_is_bounded_and_specific(client, monkeypatch, message, attempts):
+    http, fake = client
+    insert = Mock(side_effect=DatabaseError(message))
+    monkeypatch.setattr(fake, "insert", insert)
+    with pytest.raises(DatabaseError):
+        http.post("/activity-intervals/batch", json={"events": [event()]})
+    assert insert.call_count == attempts

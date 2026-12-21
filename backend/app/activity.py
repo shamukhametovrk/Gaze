@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 from clickhouse_connect.driver.binding import DT64Param
+from clickhouse_connect.driver.exceptions import DatabaseError
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
@@ -219,6 +220,18 @@ def _normalize_record(record):
 
 
 def _save_versions(client, settings, items):
+    try:
+        return _save_versions_once(client, settings, items)
+    except DatabaseError as exc:
+        # A connection reset can make the driver replay a spent INSERT stream.
+        # Re-read durable versions before rebuilding the batch, even if the
+        # first request committed but its response was lost.
+        if "Code: 62. DB::Exception: Empty query." not in str(exc):
+            raise
+        return _save_versions_once(client, settings, items)
+
+
+def _save_versions_once(client, settings, items):
     """Validate all versions against durable history and each other before writing."""
     with _activity_lock(settings, items):
         ids = list(dict.fromkeys(str(item.interval_id) for item in items))
