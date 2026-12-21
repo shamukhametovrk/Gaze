@@ -1,2 +1,4 @@
 deploy/*.sh text eol=lf
 deploy/gaze text eol=lf
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf
