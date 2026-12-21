@@ -3,6 +3,7 @@ import json
 import sqlite3
 import zipfile
 from contextlib import closing
+from pathlib import PurePosixPath
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -157,14 +158,19 @@ def test_journal_rotation_and_lock(monkeypatch, tmp_path):
 
 def test_schedule_enable_disable_and_validation(monkeypatch, tmp_path):
     monkeypatch.setattr(gaze, "CONFIG", tmp_path / "config")
-    monkeypatch.setattr(gaze, "COMMAND", tmp_path / "bin/gaze")
+    monkeypatch.setattr(gaze, "COMMAND", PurePosixPath("/usr/local/bin/gaze"))
     monkeypatch.setattr(backup_schedule, "UNIT_DIR", tmp_path / "units")
     calls = []
     monkeypatch.setattr(backup_schedule, "_systemctl", lambda *args: calls.append(args))
     assert not backup_schedule.settings()["enabled"]
+    backup_schedule.configure(["enable"])
+    assert backup_schedule.settings() == {"enabled": True, "time": "03:00", "timezone": "local", "keep": 7}
+    timer = tmp_path / "units/gaze-backup.timer"
+    assert "OnCalendar=*-*-* 03:00:00\n" in timer.read_text()
+    assert f'ExecStart="{gaze.COMMAND}" backup run' in (tmp_path / "units/gaze-backup.service").read_text()
     backup_schedule.configure(["enable", "04:15", "local", "2"])
     assert backup_schedule.settings() == {"enabled": True, "time": "04:15", "timezone": "local", "keep": 2}
-    assert "OnCalendar=*-*-* 04:15:00" in (tmp_path / "units/gaze-backup.timer").read_text()
+    assert "OnCalendar=*-*-* 04:15:00\n" in timer.read_text()
     backup_schedule.configure(["disable"])
     assert not backup_schedule.settings()["enabled"]
     assert ("disable", "--now", "gaze-backup.timer") in calls

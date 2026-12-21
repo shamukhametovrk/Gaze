@@ -12,7 +12,11 @@ The installer asks for a local port and a 15–128 character initial password. I
 
 After installation, use `gaze help` for command syntax. Common commands are `gaze status`, `gaze stop`, `gaze start`, `gaze port`, `gaze reset-password`, `gaze backup [PATH]`, `gaze restore PATH`, and `gaze update`. `gaze uninstall` retains data and backups for reinstallation; `gaze destroy` asks for a confirmation phrase and removes local Gaze data. Both commands describe their effects before acting.
 
-Backups created by the current CLI use a separate password and contain a verified encrypted archive of the SQLite account database, a native ClickHouse backup, configuration, and version metadata. Gaze stops the API during standalone backup for the two snapshots, then resumes before encrypting the archive. Keep a backup copy off the server. `gaze restore` validates the chosen archive, asks for confirmation, and creates a safety backup before replacement. During update and restore, external writes remain blocked from the safety snapshot until result verification or rollback finishes.
+New backups are unencrypted. Restrict access and keep a copy off the server. Each archive contains the SQLite account database, activity history in Parquet, configuration and version metadata. Gaze stops the API for the snapshots and restarts it before packaging the archive.
+
+Daily backups are disabled by default. Run `gaze backup schedule enable` to enable the schedule, `gaze backup status` to inspect it and `gaze backup schedule disable` to stop future runs. The initial schedule is 03:00 server time with seven automatic copies retained.
+
+Restore only trusted archives. `gaze restore PATH` validates the archive, asks for confirmation and creates a safety backup before replacement. Only legacy encrypted archives require a backup password. External writes stay blocked until verification or rollback completes.
 
 Restore keeps the local image references and Gaze version. If a failed rollback or an interrupted command leaves `$DATA/auth/.maintenance` behind, check the service state and data, complete recovery and verify health before manually removing the marker. Here `$DATA` is the configured Gaze data directory.
 
