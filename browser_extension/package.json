@@ -5,12 +5,17 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "package": "node scripts/package.mjs",
+    "package:chrome": "node scripts/package.mjs chrome",
+    "package:edge": "node scripts/package.mjs edge",
+    "test:package": "node scripts/package-check.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.0.300",
     "@types/node": "^26.6.12",
     "fake-indexeddb": "^6.0.0",
+    "fflate": "^0.8.4",
     "typescript": "^5.7.0",
     "vite": "^6.0.0",
     "vitest": "^4.1.12"

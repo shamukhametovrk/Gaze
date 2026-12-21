@@ -10,6 +10,7 @@ web/dist/
 web/*.tsbuildinfo
 browser_extension/node_modules/
 browser_extension/dist/
+browser_extension/gaze-extension-*.zip
 .venv/
 venv/
 env/

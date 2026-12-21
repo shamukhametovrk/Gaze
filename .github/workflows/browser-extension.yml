@@ -1,0 +1,56 @@
+name: Browser extension
+
+on:
+  push:
+    paths:
+      - browser_extension/**
+      - .github/workflows/browser-extension.yml
+    branches: [main]
+    tags: [extension-v*.*.*]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: browser_extension
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: browser_extension/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run package
+      - run: npm run test:package
+      - name: Check tag version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: test "${GITHUB_REF_NAME#extension-v}" = "$(node -p 'require("./manifest.json").version')"
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: browser-extension-zips
+          path: browser_extension/gaze-extension-*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-extension-zips
+      - name: Publish extension release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "${GITHUB_REF_NAME}" gaze-extension-*-chrome.zip gaze-extension-*-edge.zip --title "Gaze Extension ${GITHUB_REF_NAME#extension-}" --latest=false --verify-tag --generate-notes --notes '<!-- gaze-extension api=1 queue=2 -->'
