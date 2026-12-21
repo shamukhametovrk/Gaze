@@ -222,8 +222,7 @@ def list_collectors(request: Request, from_: datetime | None = Query(None, alias
             raise HTTPException(422, detail={"code": "validation_error", "message": "Invalid period"})
         result = request.app.state.activity_client.query(
             "SELECT DISTINCT collector_id, source FROM activity_intervals "
-            "WHERE started_at > {from:DateTime64(6, 'UTC')} - INTERVAL 60 SECOND "
-            "AND started_at < {to:DateTime64(6, 'UTC')} AND ended_at > {from:DateTime64(6, 'UTC')}",
+            "WHERE started_at < {to:DateTime64(6, 'UTC')} AND ended_at > {from:DateTime64(6, 'UTC')}",
             parameters={"from": DT64Param(from_.astimezone(timezone.utc)), "to": DT64Param(to.astimezone(timezone.utc))})
         ids = {str(row[0]): row[1] for row in result.result_rows}
         names = collector_names(list(ids))

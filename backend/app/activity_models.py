@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 ActivitySource = Literal["android", "browser_extension", "windows_agent"]
 TargetType = Literal["application", "website"]
 EndReason = Literal[
-    "periodic_flush", "target_changed", "target_closed", "browser_closed",
+    "day_boundary", "periodic_flush", "target_changed", "target_closed", "browser_closed",
     "focus_lost", "screen_off", "device_locked", "system_sleep", "session_ended",
     "collector_stopped", "permission_revoked", "unknown",
 ]
@@ -24,6 +24,7 @@ class ActivityIntervalInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     interval_id: UUID
+    revision: int = Field(default=0, ge=0, le=18446744073709551615, strict=True)
     collector_id: UUID
     source: ActivitySource
     target_type: TargetType

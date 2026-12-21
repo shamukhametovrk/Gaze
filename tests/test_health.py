@@ -7,7 +7,7 @@ def test_health_is_public_and_reports_api_version():
     response = TestClient(app).get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "api_version": 1}
+    assert response.json() == {"status": "ok", "api_version": 1, "interval_revisions": True}
 
 
 def test_health_openapi_declares_integer_api_version_one():

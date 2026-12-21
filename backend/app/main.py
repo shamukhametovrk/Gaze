@@ -35,6 +35,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 class HealthResponse(BaseModel):
     status: Literal["ok"]
     api_version: Literal[1]
+    interval_revisions: Literal[True] = True
 
 
 app = FastAPI(

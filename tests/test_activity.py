@@ -123,8 +123,8 @@ def test_list_uses_half_open_overlap_filters_and_keyset_cursor(client):
     assert response.json() == {"items": [], "next_cursor": None}
     sql, params = fake.query_args
     assert "started_at <" in sql and "ended_at >" in sql
-    assert "started_at > {from:DateTime64(6, 'UTC')} - INTERVAL 60 SECOND" in sql
-    assert "ORDER BY received_at DESC LIMIT 1 BY interval_id" in sql
+    assert "INTERVAL 60 SECOND" not in sql
+    assert "ORDER BY revision DESC LIMIT 1 BY interval_id" in sql
     assert params["source"] == "android"
 
 
@@ -168,23 +168,22 @@ def test_datetime64_bindings_preserve_microseconds_across_pages(client):
     assert bound["param_last_id"] == str(first_id)
 
 
-def test_projection_created_once_without_changing_deduplication(monkeypatch):
+def test_current_schema_is_not_migrated(monkeypatch):
     fake = FakeClickHouse()
     commands = []
 
     def command(sql):
         commands.append(sql)
         if sql.startswith("SHOW CREATE"):
-            return "PROJECTION by_start" if any("ADD PROJECTION" in c for c in commands) else ""
+            return "revision UInt64"
 
     fake.command = command
     monkeypatch.setattr(activity, "_client", lambda _: fake)
     for _ in range(2):
         assert activity.init_activity_db(None) is fake
-    assert sum("MATERIALIZE PROJECTION" in sql for sql in commands) == 1
-    assert any("ORDER BY (started_at, interval_id)" in sql for sql in commands)
-    assert any("deduplicate_merge_projection_mode = 'rebuild'" in sql for sql in commands)
-    assert "ORDER BY interval_id" in activity._CREATE_TABLE
+    assert not any("EXCHANGE TABLES" in sql for sql in commands)
+    assert "ORDER BY (ended_at, started_at, interval_id, revision)" in activity._CREATE_TABLE
+    assert "ORDER BY (interval_id, revision)" in activity._CREATE_TABLE
     assert not fake.closed
 
 
@@ -194,8 +193,10 @@ def test_client_closed_on_failed_projection_setup(monkeypatch):
     def command(sql):
         if sql.startswith("SHOW CREATE"):
             return ""
-        if "ADD PROJECTION" in sql:
+        if "EXCHANGE TABLES" in sql:
             raise RuntimeError("DDL failure")
+        if sql.startswith("SELECT count()"):
+            return 0
 
     fake.command = command
     monkeypatch.setattr(activity, "_client", lambda _: fake)

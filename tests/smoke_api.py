@@ -26,7 +26,9 @@ def call(method, path, body=None, token=None):
         return response.status, json.loads(content) if content else None
 
 
-assert call("GET", "/health") == (200, {"status": "ok", "api_version": 1})
+status, health = call("GET", "/health")
+assert status == 200 and health["status"] == "ok" and health["api_version"] == 1
+assert health["interval_revisions"] is True
 collector_id = str(uuid.uuid4())
 status, login = call("POST", "/auth/sessions", {
     "password": PASSWORD, "client_type": "android", "collector_id": collector_id,

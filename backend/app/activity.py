@@ -5,6 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import sqlite3
+import threading
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import urlparse
@@ -25,12 +28,13 @@ from .activity_models import (
     TargetType,
 )
 from .auth import get_current_session
+from .auth_models import sqlite_path
 
 router = APIRouter(tags=["Активность"])
 
 _FIELDS = (
     "interval_id", "collector_id", "source", "target_type", "target_id",
-    "measurement_basis", "started_at", "ended_at", "end_reason", "received_at",
+    "measurement_basis", "started_at", "ended_at", "end_reason", "received_at", "revision",
 )
 _CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS activity_intervals (
@@ -43,10 +47,33 @@ CREATE TABLE IF NOT EXISTS activity_intervals (
     started_at DateTime64(6, 'UTC'),
     ended_at DateTime64(6, 'UTC'),
     end_reason LowCardinality(String),
-    received_at DateTime64(6, 'UTC')
+    received_at DateTime64(6, 'UTC'),
+    revision UInt64 DEFAULT 0,
+    PROJECTION by_end (SELECT * ORDER BY (ended_at, started_at, interval_id, revision))
 ) ENGINE = ReplacingMergeTree(received_at)
-ORDER BY interval_id
+ORDER BY (interval_id, revision)
+SETTINGS deduplicate_merge_projection_mode = 'rebuild'
 """
+
+_stripes = tuple(threading.Lock() for _ in range(16))
+
+
+@contextmanager
+def _activity_lock(settings, items=None):
+    """Lock overlapping batches in a stable order. Migration takes all stripes."""
+    path = sqlite_path(getattr(settings, "database_url", None))
+    stripes = (range(len(_stripes)) if items is None else
+               sorted({item.interval_id.int % len(_stripes) for item in items}))
+    with ExitStack() as stack:
+        for index in stripes:
+            stack.enter_context(_stripes[index])
+            if path == ":memory:":
+                continue
+            suffix = f".activity-lock-{index}"
+            db = sqlite3.connect(path + suffix, timeout=120)
+            stack.callback(db.close)
+            db.execute("BEGIN IMMEDIATE")
+        yield
 
 
 def _client(settings: Any):
@@ -73,16 +100,22 @@ def init_activity_db(settings: Any):
     """Open one sessionless client per worker and index existing history once."""
     client = _client(settings)
     try:
-        client.command(_CREATE_TABLE)
-        ddl = client.command("SHOW CREATE TABLE activity_intervals")
-        if "PROJECTION by_start" not in ddl:
-            # ReplacingMergeTree must rebuild projections when merging duplicates.
-            client.command("ALTER TABLE activity_intervals MODIFY SETTING "
-                           "deduplicate_merge_projection_mode = 'rebuild'")
-            client.command("ALTER TABLE activity_intervals ADD PROJECTION IF NOT EXISTS "
-                           "by_start (SELECT * ORDER BY (started_at, interval_id))")
-            # Existing parts remain readable while ClickHouse builds the index.
-            client.command("ALTER TABLE activity_intervals MATERIALIZE PROJECTION by_start")
+        with _activity_lock(settings):
+            client.command(_CREATE_TABLE)
+            ddl = client.command("SHOW CREATE TABLE activity_intervals")
+            if "revision" not in ddl:
+                # Atomic databases support an exchange without a missing-table window.
+                client.command("DROP TABLE IF EXISTS activity_intervals_migration SYNC")
+                client.command(_CREATE_TABLE.replace("activity_intervals (", "activity_intervals_migration (", 1))
+                columns = ", ".join(_FIELDS[:-1])
+                client.command(f"INSERT INTO activity_intervals_migration ({columns}, revision) "
+                               f"SELECT {columns}, 0 FROM activity_intervals FINAL")
+                old_count = int(client.command("SELECT count() FROM activity_intervals FINAL"))
+                new_count = int(client.command("SELECT count() FROM activity_intervals_migration FINAL"))
+                if old_count != new_count:
+                    raise RuntimeError("Activity migration row count mismatch")
+                client.command("EXCHANGE TABLES activity_intervals AND activity_intervals_migration")
+                client.command("DROP TABLE activity_intervals_migration SYNC")
         return client
     except Exception:
         client.close()
@@ -151,7 +184,7 @@ async def ingest_activity_intervals(
             reason = "source does not match the authenticated collector type"
         elif seconds <= 0:
             reason = "started_at must be earlier than ended_at"
-        elif seconds > 60:
+        elif item.revision == 0 and seconds > 60:
             reason = "interval duration must not exceed 60 seconds"
         elif item.target_id != item.target_id.lower():
             reason = "target_id must be lowercase"
@@ -166,16 +199,79 @@ async def ingest_activity_intervals(
     if event_errors:
         return _json_error(400, "invalid_event", "One or more activity events are invalid", event_errors)
 
-    now = datetime.now(timezone.utc)
-    rows = []
-    for item in parsed:
-        record = item.model_dump()
-        record["received_at"] = now
-        rows.append([record[field] for field in _FIELDS])
-    # Wait for the acknowledgement without blocking unrelated HTTP requests.
-    await run_in_threadpool(request.app.state.activity_client.insert,
-                            "activity_intervals", rows, column_names=list(_FIELDS))
+    errors = await run_in_threadpool(_save_versions, request.app.state.activity_client,
+                                     getattr(request.app.state, "settings", None), parsed)
+    if errors:
+        return _json_error(400, "invalid_event", "One or more activity versions conflict", errors)
     return Response(status_code=204)
+
+
+_IMMUTABLE = ("collector_id", "source", "target_type", "target_id", "measurement_basis", "started_at")
+
+
+def _normalize_record(record):
+    for field in ("started_at", "ended_at", "received_at"):
+        if field in record:
+            value = record[field]
+            record[field] = (value.replace(tzinfo=timezone.utc) if value.tzinfo is None
+                             else value.astimezone(timezone.utc))
+    return record
+
+
+def _save_versions(client, settings, items):
+    """Validate all versions against durable history and each other before writing."""
+    with _activity_lock(settings, items):
+        ids = list(dict.fromkeys(str(item.interval_id) for item in items))
+        result = client.query(
+            f"SELECT {', '.join(_FIELDS)} FROM activity_intervals FINAL "
+            "WHERE interval_id IN {ids:Array(UUID)}", parameters={"ids": ids})
+        versions = {}
+        for row in result.result_rows:
+            record = _normalize_record(dict(zip(_FIELDS, row)))
+            versions.setdefault(str(record["interval_id"]), {})[record["revision"]] = record
+        errors = {}
+        incoming = {}
+        for index, item in enumerate(items):
+            key = str(item.interval_id)
+            record = item.model_dump()
+            group = versions.setdefault(key, {})
+            previous = group.get(item.revision)
+            if previous is not None:
+                if any(previous[field] != record[field] for field in record):
+                    errors[index] = "Conflicting content for the same interval revision"
+            else:
+                group[item.revision] = record
+                incoming[(key, item.revision)] = index
+        for key in {str(item.interval_id) for item in items}:
+            group = versions[key]
+            ordered = sorted(group)
+            for older, newer in zip(ordered, ordered[1:]):
+                left, right = group[older], group[newer]
+                reason = None
+                if older == 0:
+                    reason = "Legacy intervals cannot have revisions"
+                elif any(left[field] != right[field] for field in _IMMUTABLE):
+                    reason = "Immutable interval fields changed"
+                elif left["end_reason"] != "periodic_flush":
+                    reason = "A finalized interval cannot be extended"
+                elif right["ended_at"] < left["ended_at"]:
+                    reason = "Interval end cannot decrease"
+                if reason:
+                    for revision in (older, newer):
+                        index = incoming.get((key, revision))
+                        if index is not None:
+                            errors[index] = reason
+        if errors:
+            return [_event_error(index, "invalid_event", message) for index, message in sorted(errors.items())]
+        now = datetime.now(timezone.utc)
+        rows = []
+        for (key, revision), index in incoming.items():
+            record = items[index].model_dump()
+            record["received_at"] = now
+            rows.append([record[field] for field in _FIELDS])
+        if rows:
+            client.insert("activity_intervals", rows, column_names=list(_FIELDS))
+        return []
 
 
 def _cursor_encode(fingerprint: str, started_at: datetime, interval_id: UUID) -> str:
@@ -225,13 +321,14 @@ def list_activity_intervals(
     }
     fingerprint = hashlib.sha256(json.dumps(filters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     params: dict[str, Any] = {"from": DT64Param(from_), "to": DT64Param(to), "limit": limit + 1}
-    # Intervals last at most 60 s. Bound both ends of the projection scan,
-    # including intervals that overlap the lower edge of the requested range.
-    conditions = ["started_at > {from:DateTime64(6, 'UTC')} - INTERVAL 60 SECOND",
-                  "started_at < {to:DateTime64(6, 'UTC')}", "ended_at > {from:DateTime64(6, 'UTC')}"]
+    # Start and identity fields are immutable. End times only increase, so a
+    # matching older revision always has a matching latest revision as well.
+    # End times never decrease, so an older version outside the lower
+    # boundary cannot hide a newer overlapping version.
+    conditions = ["started_at < {to:DateTime64(6, 'UTC')}", "ended_at > {from:DateTime64(6, 'UTC')}"]
     for name in ("collector_id", "source", "target_type", "target_id", "end_reason"):
         value = filters[name]
-        if value is not None:
+        if value is not None and name != "end_reason":
             conditions.append(f"{name} = {{{name}:String}}")
             params[name] = value
     if cursor:
@@ -239,14 +336,18 @@ def list_activity_intervals(
         conditions.append("(started_at, interval_id) > ({last_started:DateTime64(6, 'UTC')}, {last_id:UUID})")
         params["last_started"] = DT64Param(last_started)
         params["last_id"] = str(last_id)
-    # Resolve retries as complete rows before applying the page limit.
-    # This avoids a separate aggregate state for every field of every UUID.
+    # Resolve the latest revision before filtering mutable fields.
     selected = ", ".join(_FIELDS)
+    outer = []
+    if end_reason is not None:
+        outer.append("end_reason = {end_reason:String}")
+        params["end_reason"] = end_reason
+    outer_filter = f"WHERE {' AND '.join(outer)} " if outer else ""
     sql = (
         f"SELECT {selected} FROM (SELECT {selected} FROM activity_intervals "
         f"WHERE {' AND '.join(conditions)} "
-        "ORDER BY received_at DESC LIMIT 1 BY interval_id) AS latest "
-        "ORDER BY started_at ASC, interval_id ASC LIMIT {limit:UInt32}"
+        "ORDER BY revision DESC LIMIT 1 BY interval_id) AS latest "
+        f"{outer_filter}ORDER BY started_at ASC, interval_id ASC LIMIT {{limit:UInt32}}"
     )
     result = request.app.state.activity_client.query(sql, parameters=params)
     rows = [dict(zip(_FIELDS, row)) for row in result.result_rows]
