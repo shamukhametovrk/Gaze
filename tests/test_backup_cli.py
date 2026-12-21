@@ -12,7 +12,7 @@ import pytest
 
 from deploy import backup_cli
 from deploy.backup import _create_legacy_backup as create_backup
-from deploy.backup_history import FIELDS
+from deploy.backup_history import VERSIONED_FIELDS
 
 
 def _environment(monkeypatch, tmp_path):
@@ -43,7 +43,7 @@ def _snapshots(monkeypatch):
         import pyarrow as pa
         import pyarrow.parquet as pq
         path.parent.mkdir(parents=True, exist_ok=True)
-        pq.write_table(pa.table({name: pa.array([], type=pa.timestamp('us', tz='UTC') if name.endswith('_at') else pa.string()) for name in FIELDS}), path)
+        pq.write_table(pa.table({name: pa.array([], type=pa.uint64() if name == 'revision' else pa.timestamp('us', tz='UTC') if name.endswith('_at') else pa.string()) for name in VERSIONED_FIELDS}), path)
 
     monkeypatch.setattr(backup_cli, "_sqlite_snapshot", sqlite_snapshot)
     monkeypatch.setattr(backup_cli, "_parquet_backup", native_backup)

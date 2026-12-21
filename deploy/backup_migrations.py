@@ -67,7 +67,7 @@ def prepare_archive(archive: BackupArchive) -> None:
     if metadata.get("clickhouse_schema_version") != CLICKHOUSE_VERSION:
         raise BackupError(f"Unsupported ClickHouse schema {metadata.get('clickhouse_schema_version')}; "
                           f"backup from Gaze {metadata.get('gaze_version', 'unknown')}")
-    if (archive.root / "history/activity.parquet").exists() and metadata.get("history_schema_version") != HISTORY_VERSION:
+    if (archive.root / "history/activity.parquet").exists() and metadata.get("history_schema_version") not in (1, HISTORY_VERSION):
         raise BackupError(f"Unsupported history schema; backup from Gaze {metadata.get('gaze_version', 'unknown')}")
     database = archive.root / "auth/gaze.sqlite3"
     if not database.is_file():

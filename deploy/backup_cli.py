@@ -18,7 +18,7 @@ from pathlib import Path
 from deploy import gaze, backup_schedule, backup_state
 from deploy.backup import BackupError, create_backup, inspect_backup
 from deploy.backup import is_encrypted_backup
-from deploy.backup_history import COLUMNS, HISTORY_VERSION, TABLE_DEFINITION, ensure_parquet_support
+from deploy.backup_history import COLUMNS, LEGACY_COLUMNS, HISTORY_VERSION, TABLE_DEFINITION, ensure_parquet_support
 from deploy.backup_migrations import CLICKHOUSE_VERSION, SQLITE_VERSION, prepare_archive, validate_config
 
 PAUSE_SECONDS = 120
@@ -56,11 +56,12 @@ def _compose(*args: str, timeout: int = 150) -> subprocess.CompletedProcess[str]
     return result
 
 
-def _sql(query: str, *, timeout: int = PAUSE_SECONDS) -> None:
+def _sql(query: str, *, timeout: int = PAUSE_SECONDS) -> str:
     # The password is expanded inside the container; it is absent from host argv.
-    _compose("exec", "-T", "clickhouse", "sh", "-c",
+    result = _compose("exec", "-T", "clickhouse", "sh", "-c",
              'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "$1"',
              "gaze-backup", query, timeout=timeout)
+    return result.stdout.strip()
 
 
 def _stream_sql(query: str, *, source: Path | None = None, destination: Path | None = None) -> None:
@@ -92,7 +93,13 @@ def _database() -> str:
 def _parquet_backup(destination: Path) -> None:
     # ClickHouse 24.8 cannot write UUID directly to Parquet.
     fields = "toString(interval_id) AS interval_id, toString(collector_id) AS collector_id, " + ", ".join(COLUMNS.split(", ")[2:])
-    _stream_sql(f"SELECT {fields} FROM {_database()}.activity_intervals FINAL FORMAT Parquet",
+    database = _database()
+    # An update can take a safety snapshot before the new API migrates the table.
+    versioned = _sql(f"SELECT hasColumnInTable('{database}', 'activity_intervals', 'revision')")
+    if versioned == "0":
+        fields = fields.removesuffix(", revision") + ", toUInt64(0) AS revision"
+    _stream_sql(f"SELECT {fields} FROM {database}.activity_intervals FINAL "
+                "ORDER BY interval_id, revision DESC LIMIT 1 BY interval_id FORMAT Parquet",
                 destination=destination)
 
 
@@ -266,9 +273,10 @@ def _restore_data(archive_root: Path, metadata: dict[str, object], *, preserve_p
         if history.is_file():
             table = "_gaze_restore_" + uuid.uuid4().hex
             _sql(f"CREATE TABLE IF NOT EXISTS {database}.activity_intervals {TABLE_DEFINITION}")
-            _sql(f"CREATE TABLE {database}.{table} AS {database}.activity_intervals")
+            _sql(f"CREATE TABLE {database}.{table} {TABLE_DEFINITION}")
             try:
-                _stream_sql(f"INSERT INTO {database}.{table} ({COLUMNS}) FORMAT Parquet", source=history)
+                columns = LEGACY_COLUMNS if metadata.get("history_schema_version") == 1 else COLUMNS
+                _stream_sql(f"INSERT INTO {database}.{table} ({columns}) FORMAT Parquet", source=history)
                 _sql(f"EXCHANGE TABLES {database}.activity_intervals AND {database}.{table}")
             finally:
                 _sql(f"DROP TABLE IF EXISTS {database}.{table}", timeout=60)

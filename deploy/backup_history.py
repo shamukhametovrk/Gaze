@@ -9,16 +9,20 @@ import sys
 
 from .backup import BackupError
 
-HISTORY_VERSION = 1
+HISTORY_VERSION = 2
 FIELDS = ("interval_id", "collector_id", "source", "target_type", "target_id",
           "measurement_basis", "started_at", "ended_at", "end_reason", "received_at")
-COLUMNS = ", ".join(FIELDS)
+LEGACY_COLUMNS = ", ".join(FIELDS)
+VERSIONED_FIELDS = FIELDS + ("revision",)
+COLUMNS = ", ".join(VERSIONED_FIELDS)
 TABLE_DEFINITION = """(
     interval_id UUID, collector_id UUID, source LowCardinality(String),
     target_type LowCardinality(String), target_id String, measurement_basis LowCardinality(String),
     started_at DateTime64(6, 'UTC'), ended_at DateTime64(6, 'UTC'),
-    end_reason LowCardinality(String), received_at DateTime64(6, 'UTC')
-) ENGINE = ReplacingMergeTree(received_at) ORDER BY interval_id"""
+    end_reason LowCardinality(String), received_at DateTime64(6, 'UTC'), revision UInt64 DEFAULT 0,
+    PROJECTION by_end (SELECT * ORDER BY (ended_at, started_at, interval_id, revision))
+) ENGINE = ReplacingMergeTree(received_at) ORDER BY (interval_id, revision)
+SETTINGS deduplicate_merge_projection_mode = 'rebuild'"""
 
 
 def ensure_parquet_support() -> None:
@@ -32,17 +36,19 @@ def ensure_parquet_support() -> None:
 
 
 def validate_history(path: Path, version: object) -> int:
-    if type(version) is not int or version != HISTORY_VERSION:
+    if type(version) is not int or version not in (1, HISTORY_VERSION):
         raise BackupError(f"Unsupported history schema version: {version}")
     try:
         import pyarrow as pa
         import pyarrow.compute as pc
         import pyarrow.parquet as parquet
         with parquet.ParquetFile(path) as source:
-            if tuple(source.schema_arrow.names) != FIELDS:
+            if tuple(source.schema_arrow.names) != (FIELDS if version == 1 else VERSIONED_FIELDS):
                 raise BackupError("History columns do not match the schema")
             for field in source.schema_arrow:
                 expected = pa.timestamp("us", tz="UTC") if field.name.endswith("_at") else pa.string()
+                if field.name == "revision":
+                    expected = pa.uint64()
                 if field.type != expected:
                     raise BackupError(f"Invalid history type for {field.name}")
             count = 0

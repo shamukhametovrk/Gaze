@@ -127,12 +127,16 @@ def test_restore_preserves_clickhouse_only_running_state(monkeypatch, tmp_path):
     assert ("stop", "api") in calls
     assert ("stop", "clickhouse") not in calls
 
-def test_history_export_uses_configured_database(monkeypatch, tmp_path):
+@pytest.mark.parametrize("versioned", ["0", "1"])
+def test_history_export_uses_configured_database(monkeypatch, tmp_path, versioned):
+    monkeypatch.setattr(backup_cli, "_sql", lambda query: versioned)
     statements = []
     monkeypatch.setattr(backup_cli, "_stream_sql", lambda sql, **kwargs: statements.append(sql))
     monkeypatch.setattr(gaze, "config", lambda: {"CLICKHOUSE_DB": "gaze_test"})
     backup_cli._parquet_backup(tmp_path / "history")
     assert "FROM gaze_test.activity_intervals FINAL" in statements[0]
+    assert ("toUInt64(0) AS revision" in statements[0]) == (versioned == "0")
+    assert "revision DESC LIMIT 1 BY interval_id" in statements[0]
     monkeypatch.setattr(gaze, "config", lambda: {"CLICKHOUSE_DB": "bad.name"})
     with pytest.raises(backup.BackupError, match="database name"):
         backup_cli._parquet_backup(tmp_path / "history")

@@ -203,3 +203,19 @@ def test_history_rejects_unusable_data_before_restore(tmp_path, fault):
     pq.write_table(pa.table(values), path)
     with pytest.raises(backup.BackupError, match="Invalid history"):
         backup_history.validate_history(path, 1)
+
+def test_history_revision_column_is_required_and_unsigned_for_schema_two(tmp_path):
+    path = tmp_path / "activity.parquet"
+    fields = {name: pa.array([], type=pa.timestamp("us", tz="UTC") if name.endswith("_at") else pa.string())
+              for name in backup_history.FIELDS}
+    pq.write_table(pa.table(fields), path)
+    assert backup_history.validate_history(path, 1) == 0
+    with pytest.raises(backup.BackupError, match="columns"):
+        backup_history.validate_history(path, 2)
+    for dtype in (pa.int64(), pa.uint64()):
+        pq.write_table(pa.table({**fields, "revision": pa.array([], type=dtype)}), path)
+        if dtype == pa.int64():
+            with pytest.raises(backup.BackupError, match="revision"):
+                backup_history.validate_history(path, 2)
+        else:
+            assert backup_history.validate_history(path, 2) == 0
